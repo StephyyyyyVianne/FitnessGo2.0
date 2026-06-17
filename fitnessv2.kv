@@ -28,6 +28,7 @@ WindowManager:
     FAQSScreen:
     AIFitnessBuddyScreen:
     SignupTermsScreen:
+    ProgressScreen:
 
     admin_loginScreen:
     AdminDashboardScreen:
@@ -4726,6 +4727,26 @@ WindowManager:
                     text_color: 1, 1, 1, 1
                     font_style: "Title"
                     role: "large"
+    
+            # --- WEEKLY PROGRESS BUTTON ---
+            MDButton:
+                id: weekly_progress_btn
+                style: "filled"
+                theme_bg_color: "Custom"
+                theme_width: "Custom"
+                size_hint_x: 1
+                radius: [30, 30, 30, 30]
+                height: "40dp"
+                md_bg_color: 0.1, 0.7, 0.1, 1
+                on_release:
+                    root.go_to_progress()
+
+                MDButtonText:
+                    text: "Weekly Progress"
+                    theme_text_color: "Custom"
+                    text_color: 1, 1, 1, 1
+                    font_style: "Title"
+                    role: "large"
 
             # --- FAQS ACCOUNT BUTTON  ---
             MDButton:
@@ -4786,6 +4807,352 @@ WindowManager:
                     text_color: 1, 1, 1, 1
                     font_style: "Title"
                     role: "large"
+
+
+
+<ProgressScreen>:
+    name: "progress_screen"
+    md_bg_color: 0.902, 0.902, 0.902, 1
+
+    MDBoxLayout:
+        orientation: "vertical"
+
+
+        # ==========================================
+        # TOP HEADER
+        # ==========================================
+
+        MDBoxLayout:
+            orientation: "horizontal"
+            size_hint_y: None
+            height: dp(64)
+            padding: dp(8), dp(8)
+            spacing: dp(4)
+            md_bg_color: 0.902, 0.902, 0.902, 1
+
+            MDIconButton:
+                icon: "arrow-left"
+                theme_icon_color: "Custom"
+                icon_color: 0, 0, 0, 1
+                on_release:
+                    root.go_back()
+
+            MDLabel:
+                text: "Weekly Progress"
+                bold: True
+                theme_font_size: "Custom"
+                font_size: "22sp"
+                halign: "center"
+                valign: "middle"
+                theme_text_color: "Custom"
+                text_color: 0, 0, 0, 1
+
+            MDIconButton:
+                icon: "calendar-month"
+                theme_icon_color: "Custom"
+                icon_color: 0, 0.6, 0, 1
+                on_release:
+                    root.show_week_date_picker()
+
+
+        # ==========================================
+        # WEEK SELECTOR
+        # ==========================================
+
+        MDCard:
+            size_hint: 0.92, None
+            height: dp(54)
+            pos_hint: {"center_x": 0.5}
+            radius: 22
+            padding: dp(6)
+            style: "outlined"
+            theme_bg_color: "Custom"
+            md_bg_color: 1, 1, 1, 1
+            line_color: 0.82, 0.88, 0.82, 1
+            elevation: 0
+
+            MDBoxLayout:
+                orientation: "horizontal"
+
+                MDIconButton:
+                    icon: "chevron-left"
+                    theme_icon_color: "Custom"
+                    icon_color: 0, 0.6, 0, 1
+                    on_release:
+                        root.previous_week()
+
+                MDLabel:
+                    id: week_range_label
+                    text: "Loading week..."
+                    bold: True
+                    halign: "center"
+                    valign: "middle"
+                    theme_font_size: "Custom"
+                    font_size: "14sp"
+                    theme_text_color: "Custom"
+                    text_color: 0.15, 0.15, 0.15, 1
+
+                MDIconButton:
+                    id: next_week_button
+                    icon: "chevron-right"
+                    theme_icon_color: "Custom"
+                    icon_color: 0, 0.6, 0, 1
+                    on_release:
+                        root.next_week()
+
+
+        # ==========================================
+        # SCROLLABLE CONTENT
+        # ==========================================
+
+        MDScrollView:
+            id: progress_scroll
+            do_scroll_x: False
+            do_scroll_y: True
+
+            MDBoxLayout:
+                id: progress_container
+                orientation: "vertical"
+                spacing: dp(14)
+                padding: dp(15), dp(15), dp(15), dp(28)
+                size_hint_y: None
+                height: self.minimum_height
+
+
+                # ==================================
+                # SUMMARY CARD
+                # ==================================
+
+                MDCard:
+                    id: summary_card
+                    orientation: "vertical"
+                    radius: 20
+                    padding: dp(14)
+                    spacing: dp(10)
+                    size_hint_y: None
+                    height: dp(205)
+                    theme_bg_color: "Custom"
+                    md_bg_color: 1, 1, 1, 1
+                    style: "outlined"
+                    line_color: 0.84, 0.89, 0.84, 1
+                    elevation: 0
+
+                    MDLabel:
+                        id: goal_label
+                        text: "Goal: Loading..."
+                        bold: True
+                        size_hint_y: None
+                        height: dp(32)
+                        halign: "left"
+                        valign: "middle"
+                        theme_font_size: "Custom"
+                        font_size: "15sp"
+                        theme_text_color: "Custom"
+                        text_color: 0, 0.55, 0, 1
+
+
+                    MDBoxLayout:
+                        orientation: "horizontal"
+                        spacing: dp(10)
+                        size_hint_y: None
+                        height: dp(70)
+
+                        MDCard:
+                            orientation: "vertical"
+                            padding: dp(10)
+                            radius: 16
+                            elevation: 0
+                            theme_bg_color: "Custom"
+                            md_bg_color: 0.95, 0.98, 0.95, 1
+
+                            MDLabel:
+                                text: "AVERAGE INTAKE"
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: "10sp"
+                                theme_text_color: "Custom"
+                                text_color: 0.45, 0.45, 0.45, 1
+
+                            MDLabel:
+                                id: avg_intake_label
+                                text: "--"
+                                bold: True
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: "14sp"
+                                theme_text_color: "Custom"
+                                text_color: 0.05, 0.05, 0.05, 1
+
+                        MDCard:
+                            orientation: "vertical"
+                            padding: dp(10)
+                            radius: 16
+                            elevation: 0
+                            theme_bg_color: "Custom"
+                            md_bg_color: 0.95, 0.98, 0.95, 1
+
+                            MDLabel:
+                                text: "RECORDED TOTAL"
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: "10sp"
+                                theme_text_color: "Custom"
+                                text_color: 0.45, 0.45, 0.45, 1
+
+                            MDLabel:
+                                id: weekly_total_label
+                                text: "--"
+                                bold: True
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: "14sp"
+                                theme_text_color: "Custom"
+                                text_color: 0.05, 0.05, 0.05, 1
+
+                    MDLabel:
+                        id: adherence_label
+                        text: "Target adherence: --"
+                        size_hint_y: None
+                        height: self.texture_size[1]
+                        text_size: self.width, None
+                        halign: "left"
+                        valign: "top"
+                        line_height: 1.15
+                        theme_font_size: "Custom"
+                        font_size: "13sp"
+                        theme_text_color: "Custom"
+                        text_color: 0.32, 0.32, 0.32, 1
+
+
+                # ==================================
+                # CHART CARD
+                # ==================================
+
+                MDCard:
+                    id: chart_card
+                    orientation: "vertical"
+                    radius: 20
+                    padding: dp(12)
+                    spacing: dp(6)
+                    size_hint_y: None
+                    height: dp(315)
+                    theme_bg_color: "Custom"
+                    md_bg_color: 1, 1, 1, 1
+                    style: "outlined"
+                    line_color: 0.84, 0.89, 0.84, 1
+                    elevation: 0
+
+                    MDBoxLayout:
+                        orientation: "horizontal"
+                        size_hint_y: None
+                        height: dp(30)
+
+                        MDLabel:
+                            text: "Daily Calories"
+                            bold: True
+                            halign: "left"
+                            theme_font_size: "Custom"
+                            font_size: "15sp"
+                            theme_text_color: "Custom"
+                            text_color: 0, 0.55, 0, 1
+
+                        MDLabel:
+                            id: chart_target_label
+                            text: "Target: --"
+                            halign: "right"
+                            theme_font_size: "Custom"
+                            font_size: "12sp"
+                            theme_text_color: "Custom"
+                            text_color: 0.4, 0.4, 0.4, 1
+
+                    MDLabel:
+                        markup: True
+                        text:
+                            "[color=#FFA726] Below[/color]     " \
+                            "[color=#18A918] On target[/color]     " \
+                            "[color=#D64242] Above[/color]"
+                        size_hint_y: None
+                        height: dp(22)
+                        halign: "left"
+                        theme_font_size: "Custom"
+                        font_size: "11sp"
+
+                    MDLabel:
+                        id: chart_status_label
+                        text: ""
+                        size_hint_y: None
+                        height: self.texture_size[1]
+                        text_size: self.width, None
+                        halign: "center"
+                        theme_font_size: "Custom"
+                        font_size: "12sp"
+                        theme_text_color: "Custom"
+                        text_color: 0.45, 0.45, 0.45, 1
+
+                    MDBoxLayout:
+                        id: chart_box
+                        orientation: "horizontal"
+                        padding: dp(8), dp(10), dp(8), dp(4)
+
+                        canvas.before:
+                            Color:
+                                rgba: 0.96, 0.97, 0.95, 1
+
+                            RoundedRectangle:
+                                pos: self.pos
+                                size: self.size
+                                radius: [16, 16, 16, 16]
+
+
+                # ==================================
+                # INTERPRETATION CARD
+                # ==================================
+
+                MDCard:
+                    id: interpretation_card
+                    orientation: "vertical"
+                    radius: 20
+                    padding: dp(15)
+                    size_hint_y: None
+                    height: interpretation_content.minimum_height + dp(30)
+                    theme_bg_color: "Custom"
+                    md_bg_color: 0.95, 0.98, 0.95, 1
+                    style: "outlined"
+                    line_color: 0.82, 0.89, 0.82, 1
+                    elevation: 0
+
+                    MDBoxLayout:
+                        id: interpretation_content
+                        orientation: "vertical"
+                        spacing: dp(8)
+                        size_hint_y: None
+                        height: self.minimum_height
+
+                        MDLabel:
+                            id: interpretation_title
+                            text: "Summary"
+                            bold: True
+                            size_hint_y: None
+                            height: self.texture_size[1]
+                            text_size: self.width, None
+                            theme_font_size: "Custom"
+                            font_size: "15sp"
+                            theme_text_color: "Custom"
+                            text_color: 0, 0.55, 0, 1
+
+                        MDLabel:
+                            id: interpretation_message
+                            text: "Loading insights..."
+                            size_hint_y: None
+                            height: self.texture_size[1]
+                            text_size: self.width, None
+                            halign: "left"
+                            valign: "top"
+                            line_height: 1.2
+                            theme_font_size: "Custom"
+                            font_size: "13sp"
+                            theme_text_color: "Custom"
+                            text_color: 0.25, 0.25, 0.25, 1
 
 
 
@@ -7974,4 +8341,3 @@ WindowManager:
             radius: [28, 28, 28, 28]
             pos_hint: {"right": 0.95, "y": 0.05}
             on_release: root.open_add_exercise_dialog()
-

@@ -1,63 +1,117 @@
-from datetime import datetime, date
-from kivy.factory import Factory
-from threading import Thread
-import mysql.connector
-from random import randint
-import time
-from kivy.clock import Clock
-from kivy.animation import Animation
-from kivy.metrics import dp
-from kivy.core.text import Label as CoreLabel
-from threading import Thread
-from functools import partial
-from kivy.uix.filechooser import FileChooserIconView
+# ================= STANDARD LIBRARY =================
 
-from chatbot.chatbot_service import process_message
+import binascii
+import hashlib
+import io
+import json
+import os
+import re
+import time
+
+from collections.abc import Mapping
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from functools import partial
+from random import randint
+from threading import Thread
+from typing import cast
+
+
+# ================= THIRD-PARTY LIBRARIES =================
+
+import mysql.connector
+import requests
+
+from PIL import Image as PILImage
+from PIL import ImageDraw, ImageOps
+from plyer import filechooser
+
+
+# ================= KIVY =================
+
+from kivy.animation import Animation
+from kivy.app import App
+from kivy.clock import Clock
+from kivy.core.image import Image as CoreImage
+from kivy.core.text import Label as CoreLabel
+from kivy.core.window import Window
+from kivy.factory import Factory
+from kivy.graphics import Color, RoundedRectangle
+from kivy.lang import Builder
+from kivy.metrics import dp
+from kivy.properties import (
+    BooleanProperty,
+    DictProperty,
+    ListProperty,
+    NumericProperty,
+    StringProperty,
+)
 from kivy.storage.jsonstore import JsonStore
 from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.filechooser import FileChooserIconView
 from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.image import Image
 from kivy.uix.screenmanager import FadeTransition
 from kivy.uix.widget import Widget
+
+
+# ================= KIVYMD =================
+
 from kivymd.app import MDApp
-from kivy.lang import Builder
 from kivymd.uix.boxlayout import MDBoxLayout
-from kivymd.uix.button import MDIconButton, MDButton, MDButtonText
+from kivymd.uix.button import (
+    MDButton,
+    MDButtonText,
+    MDIconButton,
+)
 from kivymd.uix.card import MDCard
-from kivymd.uix.dialog import MDDialog, MDDialogHeadlineText, MDDialogIcon, MDDialogSupportingText, \
-    MDDialogContentContainer, MDDialogButtonContainer
+from kivymd.uix.dialog import (
+    MDDialog,
+    MDDialogButtonContainer,
+    MDDialogContentContainer,
+    MDDialogHeadlineText,
+    MDDialogIcon,
+    MDDialogSupportingText,
+)
 from kivymd.uix.divider import MDDivider
 from kivymd.uix.fitimage import FitImage
 from kivymd.uix.gridlayout import MDGridLayout
 from kivymd.uix.label import MDLabel
-from kivymd.uix.list import MDListItemHeadlineText, MDListItem, MDListItemSupportingText, MDListItemTertiaryText, \
-    MDListItemLeadingIcon, MDListItemLeadingAvatar
+from kivymd.uix.list import (
+    MDListItem,
+    MDListItemHeadlineText,
+    MDListItemLeadingAvatar,
+    MDListItemLeadingIcon,
+    MDListItemSupportingText,
+    MDListItemTertiaryText,
+)
 from kivymd.uix.menu import MDDropdownMenu
-from kivymd.uix.pickers import MDModalDatePicker, MDModalInputDatePicker
+from kivymd.uix.pickers import (
+    MDModalDatePicker,
+    MDModalInputDatePicker,
+)
 from kivymd.uix.screen import MDScreen
 from kivymd.uix.screenmanager import MDScreenManager
 from kivymd.uix.scrollview import MDScrollView
-from kivymd.uix.snackbar import MDSnackbar, MDSnackbarText
-from kivy.properties import BooleanProperty, ListProperty, DictProperty, NumericProperty
-from kivy.properties import StringProperty
-from PIL import Image as PILImage, ImageOps, ImageDraw
+from kivymd.uix.snackbar import (
+    MDSnackbar,
+    MDSnackbarText,
+)
 from kivymd.uix.textfield import MDTextField
-from plyer import filechooser
-from kivy.core.window import Window
-from kivy.core.image import Image as CoreImage
-import io
+
+
+# ================= PROJECT MODULES =================
+
+from analytics import AnalyticsService
+from chatbot.chatbot_service import process_message
 from exercise_image_map import EXERCISE_IMAGE_MAP
 from moderation_utils import has_profanity
 from my_connector import auth_tbl
-import requests
-import json
-import os
-import re
 
-import os
 
 EXERCISE_PIC_DIR = "exercisepic"
+
 
 def normalize_goal(goal):
     if not goal:
@@ -72,6 +126,7 @@ def normalize_goal(goal):
         "gain_weight": "gain_weight",
         "keep_fit": "keep_fit",
     }.get(goal, goal)
+
 
 def normalize_exercise_name(name: str) -> str:
     return (
@@ -110,6 +165,7 @@ def build_exercise_image_index():
 
     return image_index
 
+
 def normalize_exercise_name(name: str) -> str:
     if not name:
         return ""
@@ -128,6 +184,7 @@ def normalize_exercise_name(name: str) -> str:
 
     return " ".join(word.capitalize() for word in name.split())
 
+
 def load_image_blob(image_path: str):
     DEFAULT_IMAGE = "exercisepic/profile_default.png"
 
@@ -141,6 +198,7 @@ def load_image_blob(image_path: str):
         with open(DEFAULT_IMAGE, "rb") as f:
             return f.read()
 
+
 # ---------------------------------------
 # NORMALIZE IMAGE MAP KEYS (IMPORTANT)
 # ---------------------------------------
@@ -150,8 +208,8 @@ NORMALIZED_IMAGE_MAP = {
 }
 
 
-
 FILIPINO_FOODS = {}
+
 
 def load_filipino_foods():
     global FILIPINO_FOODS
@@ -159,12 +217,15 @@ def load_filipino_foods():
         path = os.path.join(os.path.dirname(__file__), "filipinofoods.json")
         with open(path, "r", encoding="utf-8") as f:
             FILIPINO_FOODS = json.load(f)
-            print("✅ Filipino foods loaded:", len(FILIPINO_FOODS.get("items", [])))
+            print("✅ Filipino foods loaded:", len(
+                FILIPINO_FOODS.get("items", [])))
     except Exception as e:
         print("❌ Failed to load filipinofoods.json:", e)
         FILIPINO_FOODS = {"items": []}
 
+
 load_filipino_foods()
+
 
 def find_filipino_food(food_name):
     name = food_name.lower().strip()
@@ -174,16 +235,33 @@ def find_filipino_food(food_name):
     return None
 
 
+# Folder where main.py is located
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
-from exercise_image_map import EXERCISE_IMAGE_MAP
+# ================= EXERCISE DETAILS =================
 
-with open("ExerciseDetails.json", "r", encoding="utf-8") as f:
+exercise_details_path = os.path.join(
+    BASE_DIR,
+    "ExerciseDetails.json"
+)
+
+with open(
+    exercise_details_path,
+    "r",
+    encoding="utf-8"
+) as f:
     EXERCISE_DETAILS = json.load(f)["exercises"]
 
-# Load the JSON only once
+
+# ================= WORKOUTS =================
+
 WORKOUTS_JSON = {}
-json_path = os.path.join(os.getcwd(), "Workouts.json")
+
+json_path = os.path.join(
+    BASE_DIR,
+    "Workouts.json"
+)
 
 try:
     with open(json_path, "r", encoding="utf-8") as f:
@@ -191,13 +269,18 @@ try:
 except Exception as e:
     print("⚠️ ERROR LOADING JSON:", e)
 
+
 def fix_scrollview_glitch(*args):
     for widget in Window.children:
         widget.canvas.ask_update()
 
-Window.bind(on_cursor_leave=lambda *a: Clock.schedule_once(fix_scrollview_glitch, 0))
-Window.bind(on_cursor_enter=lambda *a: Clock.schedule_once(fix_scrollview_glitch, 0))
+
+Window.bind(
+    on_cursor_leave=lambda *a: Clock.schedule_once(fix_scrollview_glitch, 0))
+Window.bind(
+    on_cursor_enter=lambda *a: Clock.schedule_once(fix_scrollview_glitch, 0))
 Window.bind(on_focus=lambda *a: Clock.schedule_once(fix_scrollview_glitch, 0))
+
 
 def auto_generate_program_from_json(goal, has_condition):
     goal_key = goal.lower().replace(" ", "_")
@@ -235,6 +318,7 @@ def auto_generate_program_from_json(goal, has_condition):
 
     return programs
 
+
 def send_otp(email, otp):
     import smtplib
     from email.mime.text import MIMEText
@@ -264,6 +348,7 @@ def send_otp(email, otp):
 Window.borderless = True
 Window.size = (380, 650)
 
+
 class ClickableImage(ButtonBehavior, Image):
     pass
 
@@ -278,7 +363,6 @@ class WelcomeScreen(MDScreen):
 
 class ButtonScreen(MDScreen):
     pass
-
 
 
 class loginScreen(MDScreen):
@@ -304,7 +388,8 @@ class loginScreen(MDScreen):
             duration=2,
             size_hint=(0.9, None),
             height="50dp",
-            pos_hint={"center_x": 0.5, "y": 0.02},  # lower position to avoid overlay
+            # lower position to avoid overlay
+            pos_hint={"center_x": 0.5, "y": 0.02},
             md_bg_color=(0.8, 0.1, 0.1, 1),
             radius=[20, 20, 20, 20],
         )
@@ -360,7 +445,7 @@ class loginScreen(MDScreen):
 
         app.current_user_id = user_id
         app.current_user_name = fullname
-#stay
+# stay
         app.store.put(
             "user",
             id=user_id,
@@ -373,6 +458,8 @@ class loginScreen(MDScreen):
         self.manager.get_screen("article_hub").set_user_id(user_id)
         self.manager.get_screen("food_log_screen").set_user_id(user_id)
         self.manager.get_screen("calorie_counter_screen").set_user_id(user_id)
+        # Progress Chart
+        self.manager.get_screen("progress_screen").set_user_id(user_id)
 
         self.manager.current = "dashboard_screen"
 
@@ -689,6 +776,7 @@ class loginScreen(MDScreen):
             self.resend_button.disabled = False
             self.resend_text.text = "Resend OTP"
             self.timer_event.cancel()
+
     def toggle_password_visibility(self, field, icon_btn):
         field.password = not field.password
         icon_btn.icon = "eye" if not field.password else "eye-off"
@@ -736,9 +824,9 @@ class SignupTermsScreen(MDScreen):
     def decline_terms(self):
         self.manager.current = "login_screen"
 
+
 class signupScreen(MDScreen):
     selected_gender = StringProperty("")
-
 
     def reset(self):
         self.ids.fullname_field.text = ""
@@ -770,11 +858,16 @@ class signupScreen(MDScreen):
         gender = self.selected_gender
 
         empty_fields = []
-        if not fullname: empty_fields.append("Full name")
-        if not age: empty_fields.append("Age")
-        if not weight: empty_fields.append("Weight")
-        if not height: empty_fields.append("Height")
-        if not gender: empty_fields.append("Gender")
+        if not fullname:
+            empty_fields.append("Full name")
+        if not age:
+            empty_fields.append("Age")
+        if not weight:
+            empty_fields.append("Weight")
+        if not height:
+            empty_fields.append("Height")
+        if not gender:
+            empty_fields.append("Gender")
 
         if len(empty_fields) > 1:
             self.show_snackbar("Please fill out all fields.")
@@ -870,6 +963,7 @@ class signupScreen2(MDScreen):
         )
         snack.open()
 
+
 class signupScreen3(MDScreen):
     selected_goal = StringProperty("")
 
@@ -958,6 +1052,7 @@ class signupScreen3(MDScreen):
         )
         snack.open()
 
+
 class signupScreen4(MDScreen):
     selected_healthconditions = ListProperty([])
     show_other_field = BooleanProperty(False)
@@ -999,7 +1094,8 @@ class signupScreen4(MDScreen):
         sm_data = self.manager.user_data
 
         if self.selected_boolean_healthcondition not in ["Yes", "No"]:
-            self.show_snackbar("Please select Yes or No for health conditions.")
+            self.show_snackbar(
+                "Please select Yes or No for health conditions.")
             return
 
         sm_data['has_health_condition'] = self.selected_boolean_healthcondition
@@ -1018,7 +1114,8 @@ class signupScreen4(MDScreen):
             return
 
         # Normalize conditions
-        conditions = [c.strip().lower() for c in self.selected_healthconditions]
+        conditions = [c.strip().lower()
+                      for c in self.selected_healthconditions]
 
         valid_conditions = auth_tbl.health_conditions.keys()
 
@@ -1100,15 +1197,16 @@ class signupScreen5(MDScreen):
         email = self.sm_data['email']
 
         from time import time
-        #OTP IS SYSTEM-GENERATED
-        #GENERATOR OF RANDOM 6-digit NUMBERS
+        # OTP IS SYSTEM-GENERATED
+        # GENERATOR OF RANDOM 6-digit NUMBERS
         otp = str(randint(100000, 999999))
         self.generated_otp = otp
         self.otp_created_at = time()
         print("DEBUG OTP:", otp)
 
         if not send_otp(email, otp):
-            self.show_snackbar("Failed to send OTP. Opening dialog anyway.", success=False)
+            self.show_snackbar(
+                "Failed to send OTP. Opening dialog anyway.", success=False)
 
         self.open_otp_dialog()
 
@@ -1187,8 +1285,10 @@ class signupScreen5(MDScreen):
             MDDialogContentContainer(content_layout),
             MDDialogButtonContainer(
                 Widget(size_hint_x=1),
-                MDButton(MDButtonText(text="Cancel"), style="filled", theme_bg_color="Custom", md_bg_color=(0.6, 0.8, 0.6, 1), on_release=lambda x: self.otp_dialog.dismiss()),
-                MDButton(MDButtonText(text="Verify"), style="filled", theme_bg_color="Custom", md_bg_color=(0.1, 0.7, 0.1, 1), on_release=self.verify_otp),
+                MDButton(MDButtonText(text="Cancel"), style="filled", theme_bg_color="Custom", md_bg_color=(
+                    0.6, 0.8, 0.6, 1), on_release=lambda x: self.otp_dialog.dismiss()),
+                MDButton(MDButtonText(text="Verify"), style="filled", theme_bg_color="Custom", md_bg_color=(
+                    0.1, 0.7, 0.1, 1), on_release=self.verify_otp),
                 spacing="10dp"
             ),
             auto_dismiss=False
@@ -1226,13 +1326,15 @@ class signupScreen5(MDScreen):
             return
 
         if len(entered) < 6:
-            self.show_snackbar("Please enter the complete 6-digit OTP.", success=False)
+            self.show_snackbar(
+                "Please enter the complete 6-digit OTP.", success=False)
             return
 
         from time import time
         if not hasattr(self, "otp_created_at") or \
                 (time() - self.otp_created_at) > self.OTP_VALIDITY_SECONDS:
-            self.show_snackbar("OTP has expired. Please resend.", success=False)
+            self.show_snackbar(
+                "OTP has expired. Please resend.", success=False)
             return
 
         if entered != self.generated_otp:
@@ -1293,7 +1395,8 @@ class signupScreen5(MDScreen):
                 weight=sm_data.get('weight', 0.0),
                 goal=normalized_goal,  # ✅ ALWAYS normalized
                 activity=sm_data.get('activity_level', 'Low'),
-                desired_weight=sm_data.get('desired_weight', sm_data.get('weight', 0.0)),
+                desired_weight=sm_data.get(
+                    'desired_weight', sm_data.get('weight', 0.0)),
                 has_health_condition=has_health_condition,
                 specific_condition=sm_data.get('specific_condition', None),
                 photo_bytes=sm_data.get('photo_bytes', None),
@@ -1311,11 +1414,13 @@ class signupScreen5(MDScreen):
             self.manager.instant_switch("signup_screen6")
 
         except mysql.connector.errors.IntegrityError:
-            self.show_snackbar("This email is already registered.", success=False)
+            self.show_snackbar(
+                "This email is already registered.", success=False)
 
         except Exception as e:
             print("ERROR CREATING ACCOUNT:", e)
             self.show_snackbar("Failed to create account", success=False)
+
     def validate_fields(self):
         username = self.ids.username_field.text.strip()
         email = self.ids.email_field.text.strip()
@@ -1323,20 +1428,26 @@ class signupScreen5(MDScreen):
         con_password = self.ids.con_password_field.text.strip()
 
         empty_fields = []
-        if not username: empty_fields.append("Username")
-        if not email: empty_fields.append("Email")
-        if not password: empty_fields.append("Password")
-        if not con_password: empty_fields.append("Confirm Password")
+        if not username:
+            empty_fields.append("Username")
+        if not email:
+            empty_fields.append("Email")
+        if not password:
+            empty_fields.append("Password")
+        if not con_password:
+            empty_fields.append("Confirm Password")
 
         if len(empty_fields) > 1:
             self.show_snackbar("Please fill out all fields.", success=False)
             return False
         if len(empty_fields) == 1:
-            self.show_snackbar(f"{empty_fields[0]} is required.", success=False)
+            self.show_snackbar(
+                f"{empty_fields[0]} is required.", success=False)
             return False
 
         if not email.endswith("@iskolarngbayan.pup.edu.ph"):
-            self.show_snackbar("Email must be a valid PUP student email.", success=False)
+            self.show_snackbar(
+                "Email must be a valid PUP student email.", success=False)
             return False
 
         # 🔥 SEPARATED VALIDATION
@@ -1344,7 +1455,8 @@ class signupScreen5(MDScreen):
         email_taken = auth_tbl.email_exists(email)
 
         if username_taken and email_taken:
-            self.show_snackbar("Username and email already exist.", success=False)
+            self.show_snackbar(
+                "Username and email already exist.", success=False)
             return False
 
         if username_taken:
@@ -1356,7 +1468,8 @@ class signupScreen5(MDScreen):
             return False
 
         if len(password) < 6:
-            self.show_snackbar("Password must be at least 6 characters.", success=False)
+            self.show_snackbar(
+                "Password must be at least 6 characters.", success=False)
             return False
 
         if password != con_password:
@@ -1364,6 +1477,7 @@ class signupScreen5(MDScreen):
             return False
 
         return True
+
     def on_pre_enter(self):
 
         self.ids.password_field.password = True
@@ -1390,6 +1504,7 @@ class signupScreen5(MDScreen):
             radius=[20, 20, 20, 20],
         )
         snack.open()
+
 
 class signupScreen6(MDScreen):
     selected_image_path = StringProperty("")
@@ -1444,12 +1559,14 @@ class signupScreen6(MDScreen):
 
         # ❌ BLOCK VIDEOS
         if ext in (".mp4", ".mov", ".avi", ".mkv", ".webm", ".3gp"):
-            self.show_snackbar("Videos are not allowed. Please select an image.", success=False)
+            self.show_snackbar(
+                "Videos are not allowed. Please select an image.", success=False)
             return
 
         # ❌ BLOCK NON-IMAGE FILES
         if ext not in (".png", ".jpg", ".jpeg", ".webp"):
-            self.show_snackbar("Invalid file type. Please select an image.", success=False)
+            self.show_snackbar(
+                "Invalid file type. Please select an image.", success=False)
             return
 
         # ✅ IMAGE IS VALID
@@ -1514,6 +1631,7 @@ class signupScreen6(MDScreen):
         )
         snack.open()
 
+
 class SignupScreen7(MDScreen):
     user_id = None  # will be set by previous screen
 
@@ -1542,7 +1660,8 @@ class SignupScreen7(MDScreen):
             return  # Skip if data already loaded
 
         try:
-            bmi, bmi_status, daily_goal = auth_tbl.get_bmi_and_daily_goal(self.user_id)
+            bmi, bmi_status, daily_goal = auth_tbl.get_bmi_and_daily_goal(
+                self.user_id)
             if bmi is None or daily_goal is None or bmi_status is None:
                 self.ids.dailycaloriegoal_message.text = "N/A"
                 self.ids.bmi_message.text = "N/A"
@@ -1587,6 +1706,7 @@ class SignupScreen7(MDScreen):
             radius=[20, 20, 20, 20],
         )
         snack.open()
+
 
 class dashboardScreen(MDScreen):
     user_id = None
@@ -1934,7 +2054,8 @@ class dashboardScreen(MDScreen):
             auth_tbl.cursor.execute(consumed_query, (self.user_id,))
             consumed_result = auth_tbl.cursor.fetchone()
 
-            consumed = float(consumed_result["total"]) if consumed_result["total"] else 0.0
+            consumed = float(
+                consumed_result["total"]) if consumed_result["total"] else 0.0
 
             # 3) CALCULATE REMAINING
             remaining = max(daily_goal - consumed, 0)
@@ -1982,6 +2103,7 @@ class dashboardScreen(MDScreen):
 
 class NotificationScreen(MDScreen):
     pass
+
 
 class CreatePostScreen(MDScreen):
     origin = None  # "profile" or "createpost"
@@ -2078,7 +2200,8 @@ class CreatePostScreen(MDScreen):
                             theme_bg_color="Custom",
                             md_bg_color=(0.1, 0.7, 0.1, 1),  # dark green
                             radius=[20, 20, 20, 20],
-                            on_release=lambda *a: self.discard_post_and_go_back(dialog),
+                            on_release=lambda *a: self.discard_post_and_go_back(
+                                dialog),
                         ),
                         orientation="horizontal",
                         spacing=dp(24),
@@ -2101,7 +2224,6 @@ class CreatePostScreen(MDScreen):
     def discard_post_and_go_back(self, dialog):
         dialog.dismiss()
         self.go_back_based_on_origin()
-
 
     def on_pre_enter(self, *args):
         app = MDApp.get_running_app()
@@ -2127,7 +2249,8 @@ class CreatePostScreen(MDScreen):
         photo = auth_tbl.get_user_photo(self.user_id)
         if photo:
             buffer = io.BytesIO(photo)
-            self.ids.createpost_profile_img.texture = CoreImage(buffer, ext="png").texture
+            self.ids.createpost_profile_img.texture = CoreImage(
+                buffer, ext="png").texture
         else:
             self.ids.createpost_profile_img.source = "profile_default.png"
 
@@ -2309,6 +2432,7 @@ class CreatePostScreen(MDScreen):
         self.manager.transition.direction = "fade"
         self.manager.current = "create_post_screen"
 
+
 class ViewPostScreen(MDScreen):
     origin = None
     user_id = None
@@ -2364,7 +2488,8 @@ class ViewPostScreen(MDScreen):
         photo = auth_tbl.get_user_photo(user_id)
         if photo:
             buffer = io.BytesIO(photo)
-            self.ids.header_profile.texture = CoreImage(buffer, ext="png").texture
+            self.ids.header_profile.texture = CoreImage(
+                buffer, ext="png").texture
         else:
             self.ids.header_profile.source = "profile_default.png"
 
@@ -2390,8 +2515,8 @@ class ViewPostScreen(MDScreen):
 
         self.load_posts()
 
-
     # TOP POST (converted to PostTemplate)
+
     def load_post_from_db(self, post_id):
         post = auth_tbl.get_post_by_id(post_id)
         if not post:
@@ -2637,7 +2762,8 @@ class CalorieCounterScreen(MDScreen):
         auth_tbl.cursor.execute(query, values)
         result = auth_tbl.cursor.fetchone()
 
-        daily_goal = float(result["DailyNetGoal"]) if result and result["DailyNetGoal"] else 0.0
+        daily_goal = float(result["DailyNetGoal"]
+                           ) if result and result["DailyNetGoal"] else 0.0
 
         # Fetch total consumed today from DB
         consumed = self.get_today_consumed()
@@ -2777,7 +2903,8 @@ class CalorieCounterScreen(MDScreen):
 
         # GET CURRENT REMAINING CALORIES
         current_left_text = (
-            self.ids.calorie_left.text.replace("Calorie Left", "").strip().replace(",", "")
+            self.ids.calorie_left.text.replace(
+                "Calorie Left", "").strip().replace(",", "")
         )
 
         try:
@@ -2816,6 +2943,7 @@ class CalorieCounterScreen(MDScreen):
         self.ids.foodcalorie.text = ""
 
         self.show_msg("Food entry saved!")
+
 
 class FoodLogScreen(MDScreen):
     def __init__(self, **kwargs):
@@ -2880,7 +3008,8 @@ class FoodLogScreen(MDScreen):
         selected_date = instance_input_picker.get_date()[0]
 
         self.selected_date = selected_date
-        self.ids.fl_date_btn_text.text = selected_date.strftime("%A, %B %d, %Y")
+        self.ids.fl_date_btn_text.text = selected_date.strftime(
+            "%A, %B %d, %Y")
         self.load_food_logs()
 
         instance_input_picker.dismiss()
@@ -2901,14 +3030,16 @@ class FoodLogScreen(MDScreen):
     def on_select_year(self, instance_date_picker, selected_year):
         base = instance_date_picker.get_date()[0]
         if self.temp_selected_date:
-            self.temp_selected_date = self.temp_selected_date.replace(year=selected_year)
+            self.temp_selected_date = self.temp_selected_date.replace(
+                year=selected_year)
         else:
             self.temp_selected_date = base.replace(year=selected_year)
 
     def on_ok(self, instance_date_picker):
         if self.temp_selected_date:
             self.selected_date = self.temp_selected_date
-            self.ids.fl_date_btn_text.text = self.selected_date.strftime("%A, %B %d, %Y")
+            self.ids.fl_date_btn_text.text = self.selected_date.strftime(
+                "%A, %B %d, %Y")
             self.load_food_logs()
 
         instance_date_picker.dismiss()
@@ -2923,7 +3054,8 @@ class FoodLogScreen(MDScreen):
         date_str = self.selected_date.strftime("%Y-%m-%d")
         is_today = (date_str == datetime.now().strftime("%Y-%m-%d"))
 
-        entries = auth_tbl.get_user_food_entries_by_date(self.user_id, date_str)
+        entries = auth_tbl.get_user_food_entries_by_date(
+            self.user_id, date_str)
         container = self.ids.fl_container
         container.clear_widgets()
 
@@ -3108,7 +3240,8 @@ class FoodDeleteButton(MDIconButton):
     def confirm_delete(self):
         self.dialog = MDDialog(
             MDDialogIcon(icon="trash"),
-            MDDialogHeadlineText(text=f"Are you sure you want to delete '{self.food_item['FoodName']}' ?"),
+            MDDialogHeadlineText(
+                text=f"Are you sure you want to delete '{self.food_item['FoodName']}' ?"),
             MDDialogSupportingText(
                 text=f"This will be permanently deleted from your food log."
             ),
@@ -3146,9 +3279,12 @@ class FoodDeleteButton(MDIconButton):
 
         if res:
             self.food_log_screen.load_food_logs()
-            self.food_log_screen.show_snackbar("Food entry deleted successfully!")
+            self.food_log_screen.show_snackbar(
+                "Food entry deleted successfully!")
         else:
-            self.food_log_screen.show_snackbar("Failed to delete food entry.", success=False)
+            self.food_log_screen.show_snackbar(
+                "Failed to delete food entry.", success=False)
+
 
 class FoodUpdateButton(MDIconButton):
     def __init__(self, icon, style, theme_icon_color, icon_color,
@@ -3396,11 +3532,13 @@ class FoodUpdateButton(MDIconButton):
 
         if success:
             self.food_log_screen.load_food_logs()
-            self.food_log_screen.show_snackbar("Food entry updated successfully!")
+            self.food_log_screen.show_snackbar(
+                "Food entry updated successfully!")
         else:
             self.food_log_screen.show_snackbar(
                 "Failed to update food entry.", success=False
             )
+
 
 class WorkoutLogScreen(MDScreen):
     user_id = None
@@ -3484,7 +3622,8 @@ class WorkoutLogScreen(MDScreen):
                 icon="delete",
                 theme_icon_color="Custom",
                 icon_color=(1, 0, 0, 1),
-                on_release=lambda x, name=ex["name"]: self.confirm_delete_exercise(name),
+                on_release=lambda x, name=ex["name"]: self.confirm_delete_exercise(
+                    name),
             )
 
             row = MDBoxLayout(
@@ -3504,7 +3643,8 @@ class WorkoutLogScreen(MDScreen):
                 radius=[18, 18, 18, 18],
                 md_bg_color=(0.95, 0.96, 0.92, 1),
                 ripple_behavior=True,
-                on_release=lambda x, name=ex["name"]: self.open_exercise_detail(name),
+                on_release=lambda x, name=ex["name"]: self.open_exercise_detail(
+                    name),
             )
 
             container.add_widget(card)
@@ -3515,7 +3655,8 @@ class WorkoutLogScreen(MDScreen):
 
     def get_exercise_image_path(self, exercise_name):
         from kivy.app import App
-        import hashlib, os
+        import hashlib
+        import os
 
         auth_tbl.cursor.execute(
             """
@@ -3573,7 +3714,6 @@ class WorkoutLogScreen(MDScreen):
         )
 
         dialog.open()
-
 
     def go_to_article_hub(self):
         screen = self.manager.get_screen("article_hub")
@@ -3694,6 +3834,7 @@ class WorkoutLogScreen(MDScreen):
 class SavedArticleCard(MDCard):
     article = DictProperty({})
 
+
 class ArticleLogScreen(MDScreen):
     current_user_id = None
 
@@ -3767,7 +3908,8 @@ class ArticleLogScreen(MDScreen):
 
             card = Factory.SavedArticleCard(
                 article=safe_article,
-                on_delete=lambda a=safe_article: self.confirm_delete_article(a),
+                on_delete=lambda a=safe_article: self.confirm_delete_article(
+                    a),
                 on_open=lambda a=safe_article: self.open_saved_article(a),
             )
 
@@ -3800,7 +3942,8 @@ class ArticleLogScreen(MDScreen):
                     on_release=lambda x: self.dialog.dismiss(),
                 ),
 
-                Widget(size_hint_x=None, width=dp(20)),  # space between buttons
+                # space between buttons
+                Widget(size_hint_x=None, width=dp(20)),
 
                 MDButton(
                     MDButtonText(text="Remove"),
@@ -3808,7 +3951,8 @@ class ArticleLogScreen(MDScreen):
                     theme_bg_color="Custom",
                     md_bg_color=(0.1, 0.7, 0.1, 1),
                     radius=[20, 20, 20, 20],
-                    on_release=lambda x: self.delete_article_confirmed(article),
+                    on_release=lambda x: self.delete_article_confirmed(
+                        article),
                 ),
             ),
             auto_dismiss=False,
@@ -3930,7 +4074,6 @@ class ArticleLogScreen(MDScreen):
             radius=[20, 20, 20, 20],
         )
         snack.open()
-
 
 
 class FeaturedCard(MDCard):
@@ -4059,7 +4202,8 @@ class ArticleHubScreen(MDScreen):
             author = item.get("author", "") or ""
             date = item.get("date", "") or ""
             body = item.get("body", "") or ""
-            image = str(item.get("image", "artipic_default.png") or "artipic_default.png")
+            image = str(item.get("image", "artipic_default.png")
+                        or "artipic_default.png")
 
             card = MDCard(
                 size_hint=(1, None),
@@ -4069,13 +4213,13 @@ class ArticleHubScreen(MDScreen):
                 md_bg_color=(0.94, 0.96, 0.92, 1),
                 padding=0,
                 on_release=lambda x,
-                    aid=article_id,  # ✅ PASS IT
-                    c=category,
-                    t=title,
-                    a=author,
-                    d=date,
-                    b=body,
-                    img=image:
+                aid=article_id,  # ✅ PASS IT
+                c=category,
+                t=title,
+                a=author,
+                d=date,
+                b=body,
+                img=image:
                 self.open_article_detail(c, t, a, d, b, img, article_id=aid)
 
             )
@@ -4303,7 +4447,7 @@ class ArticleDetailScreen(MDScreen):
 
         self.check_if_saved()
 
-#changemoto
+# changemoto
     def go_back(self):
         self.manager.transition.direction = "right"
 
@@ -4312,6 +4456,7 @@ class ArticleDetailScreen(MDScreen):
         else:
             # default fallback
             self.manager.current = "article_hub"
+
 
 class WorkoutProgramScreen(MDScreen):
     user_id = None
@@ -4386,7 +4531,8 @@ class WorkoutProgramScreen(MDScreen):
             "advanced": "advanced.jpg"
         }
 
-        self.ids.program_image.source = banner_map.get(level, "program_banner.png")
+        self.ids.program_image.source = banner_map.get(
+            level, "program_banner.png")
         self.ids.program_details.text = f"{level.title()} | {len(exercises)} Workouts"
 
         # ----------------------------
@@ -4481,7 +4627,8 @@ class WorkoutProgramScreen(MDScreen):
 
     def get_exercise_image_path(self, exercise_name):
         from kivy.app import App
-        import hashlib, os
+        import hashlib
+        import os
 
         auth_tbl.cursor.execute(
             """
@@ -4533,7 +4680,8 @@ class WorkoutProgramScreen(MDScreen):
 
         if btn.icon == "heart-outline":
             btn.icon = "heart"
-            auth_tbl.add_saved_exercise(self.user_id, exercise, self.selected_program, None)
+            auth_tbl.add_saved_exercise(
+                self.user_id, exercise, self.selected_program, None)
         else:
             btn.icon = "heart-outline"
 
@@ -4874,7 +5022,8 @@ class ExerciseDetailScreen(MDScreen):
                         ext = ".img"
 
                     # save into app writable folder
-                    cache_dir = os.path.join(App.get_running_app().user_data_dir, "exercise_cache")
+                    cache_dir = os.path.join(
+                        App.get_running_app().user_data_dir, "exercise_cache")
                     os.makedirs(cache_dir, exist_ok=True)
 
                     # unique filename based on content
@@ -4945,6 +5094,7 @@ class ExerciseDetailScreen(MDScreen):
                 self.current_exercise["name"]
             )
 
+
 class ProfileScreen(MDScreen):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -4983,61 +5133,175 @@ class ProfileScreen(MDScreen):
         self.load_profile_data()
 
     # LOAD USER PROFILE INFORMATION
+    # ==========================================
+
     def load_profile_data(self):
         if not self.user_id:
             print("No user_id passed to ProfileScreen")
             return
 
-        # LOAD PHOTO
+        # --------------------------------------
+        # Load profile photo
+        # --------------------------------------
+
         try:
-            photo_bytes = auth_tbl.get_user_photo(self.user_id)
+            photo_bytes = auth_tbl.get_user_photo(
+                self.user_id
+            )
 
             if photo_bytes:
                 buffer = io.BytesIO(photo_bytes)
-                texture = CoreImage(buffer, ext="png").texture
+
+                texture = CoreImage(
+                    buffer,
+                    ext="png"
+                ).texture
+
                 self.ids.user_profile_picture.source = ""
-                self.ids.user_profile_picture.texture = texture
+                self.ids.user_profile_picture.texture = (
+                    texture
+                )
 
             else:
-                # If no photo exists, load a default image
-                print("User has no profile image, using default.")
-                self.ids.user_profile_picture.source = "profile_default.png"
+                print(
+                    "User has no profile image, "
+                    "using default."
+                )
+
+                self.ids.user_profile_picture.source = (
+                    "profile_default.png"
+                )
 
         except Exception as e:
-            print("Error loading profile photo:", e)
-            self.ids.user_profile_picture.source = "profile_default.png"
+            print(
+                "Error loading profile photo:",
+                e
+            )
 
-        # LOAD NAME
+            self.ids.user_profile_picture.source = (
+                "profile_default.png"
+            )
+
+        # --------------------------------------
+        # Load user name
+        # --------------------------------------
+
         try:
-            fullname = auth_tbl.get_user_fullname(self.user_id)
-            if fullname:
-                self.ids.user_name_profile.text = fullname
-        except Exception as e:
-            print("Error loading user name:", e)
+            fullname = auth_tbl.get_user_fullname(
+                self.user_id
+            )
 
-        # LOAD GOAL DATA
+            if fullname:
+                self.ids.user_name_profile.text = (
+                    fullname
+                )
+
+        except Exception as e:
+            print(
+                "Error loading user name:",
+                e
+            )
+
+        # --------------------------------------
+        # Load goal information
+        # --------------------------------------
+
         try:
             query = """
-                SELECT Goal, DailyNetGoal, DesiredWeight, BMI
+                SELECT
+                    Goal,
+                    DailyNetGoal,
+                    DesiredWeight,
+                    BMI
                 FROM data_db
                 WHERE UserId = %s
+                LIMIT 1
             """
-            auth_tbl.cursor.execute(query, (self.user_id,))
+
+            auth_tbl.cursor.execute(
+                query,
+                (self.user_id,)
+            )
+
             result = auth_tbl.cursor.fetchone()
 
             if result:
-                fitness_goal = result["Goal"] or "N/A"
-                daily_calorie = result["DailyNetGoal"] or 0
-                goal_weight = result["DesiredWeight"] or 0
+                fitness_goal = (
+                    result["Goal"] or "N/A"
+                )
+
+                daily_calorie = (
+                    result["DailyNetGoal"] or 0
+                )
+
+                goal_weight = (
+                    result["DesiredWeight"] or 0
+                )
+
                 bmi = result["BMI"] or 0
 
-                self.ids.fitness_goal_label.text = fitness_goal
-                self.ids.daily_calorie_label.text = f"{daily_calorie:,.0f} cal"
-                self.ids.desired_weight_label.text = f"{int(goal_weight)} kg"
-                self.ids.bmi_label.text = f"BMI: {bmi:.2f}"  # Adding BMI label, non-editable
+                self.ids.fitness_goal_label.text = (
+                    str(fitness_goal)
+                )
 
-        except Exception:
-            pass
+                self.ids.daily_calorie_label.text = (
+                    f"{float(daily_calorie):,.0f} cal"
+                )
+
+                self.ids.desired_weight_label.text = (
+                    f"{float(goal_weight):.0f} kg"
+                )
+
+                self.ids.bmi_label.text = (
+                    f"BMI: {float(bmi):.2f}"
+                )
+
+        except Exception as e:
+            print(
+                "Error loading profile goal data:",
+                e
+            )
+
+    # ==========================================
+    # OPEN WEEKLY PROGRESS SCREEN
+    # ==========================================
+
+    def go_to_progress(self):
+        if not self.user_id:
+            app = MDApp.get_running_app()
+
+            self.user_id = getattr(
+                app,
+                "current_user_id",
+                None
+            )
+
+        if not self.user_id:
+            print(
+                "❌ Cannot open progress screen: "
+                "user_id is missing"
+            )
+            return
+
+        try:
+            progress_screen = (
+                self.manager.get_screen(
+                    "progress_screen"
+                )
+            )
+
+            progress_screen.set_user_id(
+                self.user_id
+            )
+
+            self.manager.transition.direction = "left"
+            self.manager.current = "progress_screen"
+
+        except Exception as e:
+            print(
+                "❌ Error opening progress screen:",
+                e
+            )
 
     # PHOTO CROP
     def make_image_circle(self, path):
@@ -5097,9 +5361,11 @@ class ProfileScreen(MDScreen):
             result = auth_tbl.update_photo(self.user_id, self.photo_bytes)
 
             if result:
-                self.show_snackbar("Profile photo updated successfully!", success=True)
+                self.show_snackbar(
+                    "Profile photo updated successfully!", success=True)
             else:
-                self.show_snackbar("Failed to update profile photo.", success=False)
+                self.show_snackbar(
+                    "Failed to update profile photo.", success=False)
 
         except Exception as e:
             print("Image processing error:", e)
@@ -5110,7 +5376,8 @@ class ProfileScreen(MDScreen):
         caller = self.ids.dots_icon
 
         items = [
-            {"text": "Edit Goals", "on_release": lambda x="Edit Goals": self._on_edit_goals_selected()}
+            {"text": "Edit Goals",
+                "on_release": lambda x="Edit Goals": self._on_edit_goals_selected()}
         ]
 
         self._edit_goals_menu = MDDropdownMenu(
@@ -5232,7 +5499,8 @@ class ProfileScreen(MDScreen):
                      "Gain Weight", "Gain Muscles"]
 
             menu_items = [
-                {"text": goal, "on_release": lambda x=goal: self.select_goal(x)}
+                {"text": goal,
+                    "on_release": lambda x=goal: self.select_goal(x)}
                 for goal in items
             ]
 
@@ -5293,7 +5561,8 @@ class ProfileScreen(MDScreen):
                 try:
                     desired_weight_value = float(desired_weight)
                 except ValueError:
-                    self.show_snackbar("Desired weight must be a valid number.")
+                    self.show_snackbar(
+                        "Desired weight must be a valid number.")
                     return
 
             # 🔁 Recalculate calories
@@ -5442,6 +5711,7 @@ class ProfileScreen(MDScreen):
             self.load_profile_data()
             self.show_snackbar("Goals updated successfully!")
     # SNACKBAR
+
     def show_snackbar(self, text, success=True):
         snack = MDSnackbar(
             MDSnackbarText(
@@ -5476,9 +5746,12 @@ class ProfileScreen(MDScreen):
         if not user:
             return
 
-        self.username_field = MDTextField(text=user["Username"], hint_text="Username")
-        self.fullname_field = MDTextField(text=user["Fullname"], hint_text="Fullname")
-        self.age_field = MDTextField(text=str(user["Age"]), hint_text="Age", input_filter="int")
+        self.username_field = MDTextField(
+            text=user["Username"], hint_text="Username")
+        self.fullname_field = MDTextField(
+            text=user["Fullname"], hint_text="Fullname")
+        self.age_field = MDTextField(
+            text=str(user["Age"]), hint_text="Age", input_filter="int")
 
         self.height_field = MDTextField(
             text=str(int(user["Height"])),
@@ -5491,13 +5764,16 @@ class ProfileScreen(MDScreen):
             input_filter="int"
         )
 
-        self.gender_field = MDTextField(text=user["Gender"], hint_text="Gender", readonly=True)
-        self.email_field = MDTextField(text=user["Email"], hint_text="Email", readonly=True)
-
+        self.gender_field = MDTextField(
+            text=user["Gender"], hint_text="Gender", readonly=True)
+        self.email_field = MDTextField(
+            text=user["Email"], hint_text="Email", readonly=True)
 
         # ✅ DROPDOWNS (FIXED)
-        self.activity_field = MDTextField(text=user["ActivityLevel"], hint_text="Activity Level")
-        self.health_field = MDTextField(text=user["HasHealthConditions"], hint_text="Has Health Condition?")
+        self.activity_field = MDTextField(
+            text=user["ActivityLevel"], hint_text="Activity Level")
+        self.health_field = MDTextField(
+            text=user["HasHealthConditions"], hint_text="Has Health Condition?")
         self.condition_field = MDTextField(
             text=user["WhatHealthConditions"] or "",
             hint_text="Specific Condition"
@@ -5551,8 +5827,10 @@ class ProfileScreen(MDScreen):
             MDDialogContentContainer(scroll),
             MDDialogButtonContainer(
                 Widget(),
-                MDButton(MDButtonText(text="Cancel"), style="filled", theme_bg_color="Custom", md_bg_color=(0.6, 0.8, 0.6, 1), on_release=lambda x: self.profile_dialog.dismiss()),
-                MDButton(MDButtonText(text="Update"), style="filled", theme_bg_color="Custom",  md_bg_color=(0.1, 0.7, 0.1, 1), on_release=lambda x: self.update_user_profile()),
+                MDButton(MDButtonText(text="Cancel"), style="filled", theme_bg_color="Custom", md_bg_color=(
+                    0.6, 0.8, 0.6, 1), on_release=lambda x: self.profile_dialog.dismiss()),
+                MDButton(MDButtonText(text="Update"), style="filled", theme_bg_color="Custom",  md_bg_color=(
+                    0.1, 0.7, 0.1, 1), on_release=lambda x: self.update_user_profile()),
                 spacing="10dp"
             ),
             auto_dismiss=False
@@ -5562,9 +5840,11 @@ class ProfileScreen(MDScreen):
     def open_gender_dropdown(self, instance, touch):
         if instance.collide_point(*touch.pos):
             items = ["Male", "Female"]
-            menu_items = [{"text": g, "on_release": lambda x=g: self.set_gender(x)} for g in items]
+            menu_items = [
+                {"text": g, "on_release": lambda x=g: self.set_gender(x)} for g in items]
 
-            self.gender_menu = MDDropdownMenu(caller=self.gender_field, items=menu_items, width_mult=3)
+            self.gender_menu = MDDropdownMenu(
+                caller=self.gender_field, items=menu_items, width_mult=3)
             self.gender_menu.open()
 
     def set_gender(self, value):
@@ -5573,10 +5853,13 @@ class ProfileScreen(MDScreen):
 
     def open_activity_dropdown(self, instance, touch):
         if instance.collide_point(*touch.pos):
-            items = ["Active", "Not Very Active", "Lightly Active", "Very Active"]
-            menu_items = [{"text": a, "on_release": lambda x=a: self.set_activity(x)} for a in items]
+            items = ["Active", "Not Very Active",
+                     "Lightly Active", "Very Active"]
+            menu_items = [
+                {"text": a, "on_release": lambda x=a: self.set_activity(x)} for a in items]
 
-            self.activity_menu = MDDropdownMenu(caller=self.activity_field, items=menu_items, width_mult=4)
+            self.activity_menu = MDDropdownMenu(
+                caller=self.activity_field, items=menu_items, width_mult=4)
             self.activity_menu.open()
 
     def set_activity(self, value):
@@ -5588,7 +5871,8 @@ class ProfileScreen(MDScreen):
             items = ["Yes", "No"]
             self.health_menu = MDDropdownMenu(
                 caller=self.health_field,
-                items=[{"text": i, "on_release": lambda x=i: self.set_health(x)} for i in items],
+                items=[
+                    {"text": i, "on_release": lambda x=i: self.set_health(x)} for i in items],
                 width_mult=3
             )
             self.health_menu.open()
@@ -5649,8 +5933,8 @@ class ProfileScreen(MDScreen):
 
         # 🔥 DETECT CONDITION CHANGE
         condition_changed = (
-                old_has_condition != has_condition or
-                old_condition != condition
+            old_has_condition != has_condition or
+            old_condition != condition
         )
 
         def confirm_update(instance):
@@ -5763,8 +6047,8 @@ class ProfileScreen(MDScreen):
         )
         self.confirm_dialog.open()
 
-
     # --- CHANGE PASSWORD ACCOUNT DIALOG ---
+
     def open_change_password_dialog(self):
         self.generated_otp = ""
         self.otp_fields = []
@@ -5923,7 +6207,6 @@ class ProfileScreen(MDScreen):
 
         self.change_pass_dialog.open()
 
-
     def verify_change_password_otp(self, *args):
         entered = "".join(tf.text.strip() for tf in self.otp_fields)
 
@@ -5934,7 +6217,8 @@ class ProfileScreen(MDScreen):
 
         # ❌ Incomplete OTP
         if len(entered) < 6:
-            self.show_snackbar("Please enter the complete 6-digit OTP.", success=False)
+            self.show_snackbar(
+                "Please enter the complete 6-digit OTP.", success=False)
             return
 
         # ❌ OTP expired
@@ -6216,8 +6500,9 @@ class PostTemplate(MDCard):
         img.size_hint_y = None
 
 
-HIGHLIGHT_SOFT = "#FFE082" #STAY
-HIGHLIGHT_ACTIVE = "#F60707" #BUMABABA
+HIGHLIGHT_SOFT = "#FFE082"  # STAY
+HIGHLIGHT_ACTIVE = "#F60707"  # BUMABABA
+
 
 class AIFitnessBuddyScreen(MDScreen):
     user_id = None
@@ -6685,7 +6970,8 @@ class AIFitnessBuddyScreen(MDScreen):
         if not self.search_results:
             return
 
-        self.search_index = (self.search_index + direction) % len(self.search_results)
+        self.search_index = (self.search_index +
+                             direction) % len(self.search_results)
         self.update_active_word()
 
     def collect_search_results(self, query):
@@ -6816,9 +7102,8 @@ class AIFitnessBuddyScreen(MDScreen):
                 self.ids.welcome_box.height = dp(180)
                 self.ids.welcome_box.opacity = 1
 
-
-
     # UPDATE load_chat to pass message_id
+
     def load_chat(self, chat_id):
         app = MDApp.get_running_app()
         user_id = getattr(app, "current_user_id", None)
@@ -7028,8 +7313,6 @@ class AIFitnessBuddyScreen(MDScreen):
         screen.set_user_id(user_id)
         self.manager.current = "exercise_hub"
 
-
-
     def go_to_article_hub(self):
         screen = self.manager.get_screen("article_hub")
         screen.set_user_id(self.user_id)
@@ -7085,21 +7368,14 @@ class UserBubble(MDBoxLayout):
     message_id = NumericProperty(0)
     original_text = StringProperty("")
 
+
 class AIBubble(MDBoxLayout):
     message_text = StringProperty("")
     message_id = NumericProperty(0)
     original_text = StringProperty("")
 
 
-
-
-#Admin
-import hashlib
-import os
-import binascii
-from kivy.app import App
-from kivymd.uix.screen import MDScreen
-from kivymd.uix.snackbar import MDSnackbar, MDSnackbarText
+# Admin
 
 
 class admin_loginScreen(MDScreen):
@@ -7203,6 +7479,7 @@ class admin_loginScreen(MDScreen):
         )
 
         self.manager.current = "admin_dashboard_screen"
+
 
 class AdminDashboardScreen(MDScreen):
 
@@ -7318,7 +7595,6 @@ class AdminDashboardScreen(MDScreen):
         card.add_widget(layout)
         return card
 
-
     def open_user_posts_today(self, user_id):
         screen = self.manager.get_screen("admin_review_posts_screen")
         screen.set_user(user_id, date.today())  # ✅ FIXED
@@ -7355,7 +7631,8 @@ class AdminReviewPostsScreen(MDScreen):
         photo = auth_tbl.get_user_photo(user_id)
         if photo:
             buffer = io.BytesIO(photo)
-            self.ids.header_profile.texture = CoreImage(buffer, ext="png").texture
+            self.ids.header_profile.texture = CoreImage(
+                buffer, ext="png").texture
         else:
             self.ids.header_profile.source = "profile_default.png"
 
@@ -7396,7 +7673,8 @@ class AdminReviewPostsScreen(MDScreen):
         )
 
         admin_btn.is_admin_btn = True
-        admin_btn.bind(on_release=lambda *a: self.open_delete_post_dialog(card))
+        admin_btn.bind(
+            on_release=lambda *a: self.open_delete_post_dialog(card))
 
         container.add_widget(admin_btn)
 
@@ -7454,7 +7732,8 @@ class AdminReviewPostsScreen(MDScreen):
                             style="filled",
                             theme_bg_color="Custom",
                             md_bg_color=(0.1, 0.7, 0.1, 1),
-                            on_release=lambda *a: self._confirm_and_delete(card),
+                            on_release=lambda *a: self._confirm_and_delete(
+                                card),
                         ),
 
                         orientation="horizontal",
@@ -7525,7 +7804,8 @@ class AdminReviewPostsScreen(MDScreen):
             "Post deleted successfully"
         )
 
-        print(f"✅ Post deleted. User {user_id} now has {violations} violations")
+        print(
+            f"✅ Post deleted. User {user_id} now has {violations} violations")
 
     def build_post_template(self, post):
         from kivy.factory import Factory
@@ -7782,9 +8062,11 @@ def normalize_program_name(value):
     # fallback
     return "normal"
 
+
 def blob_to_image_path(img_blob):
     from kivy.app import App
-    import hashlib, os
+    import hashlib
+    import os
 
     if not img_blob:
         return "exercisepic/default.png"
@@ -7800,7 +8082,8 @@ def blob_to_image_path(img_blob):
     else:
         ext = ".img"
 
-    cache_dir = os.path.join(App.get_running_app().user_data_dir, "exercise_cache")
+    cache_dir = os.path.join(
+        App.get_running_app().user_data_dir, "exercise_cache")
     os.makedirs(cache_dir, exist_ok=True)
 
     fname = hashlib.md5(img_blob).hexdigest() + ext
@@ -7811,6 +8094,7 @@ def blob_to_image_path(img_blob):
             f.write(img_blob)
 
     return path
+
 
 def normalize_goal(goal):
     if not goal:
@@ -7826,6 +8110,7 @@ def normalize_goal(goal):
         "keep_fit": "keep_fit",
     }.get(goal, goal)
 
+
 def normalize_exercise_name(name: str) -> str:
     return (
         name.lower()
@@ -7835,8 +8120,8 @@ def normalize_exercise_name(name: str) -> str:
         .strip()
     )
 
-def get_exercise_detail(details, normalized_name):
 
+def get_exercise_detail(details, normalized_name):
     """
     Safely extract meaning, steps, benefits
     with exact, cleaned, and fuzzy matching
@@ -7884,6 +8169,7 @@ def get_exercise_detail(details, normalized_name):
         "\n".join(s.strip() for s in steps if s),
         "\n".join(b.strip() for b in benefits if b),
     )
+
 
 def get_exercise_image(image_index, normalized_name):
     """
@@ -7992,7 +8278,8 @@ class admin_wellnesshubScreen(MDScreen):
             radius=[20, 20, 20, 20],
             padding=10,
             elevation=2,
-            on_release=lambda x: self.open_admin_program(self.current_goal, difficulty)
+            on_release=lambda x: self.open_admin_program(
+                self.current_goal, difficulty)
 
         )
 
@@ -8004,12 +8291,14 @@ class admin_wellnesshubScreen(MDScreen):
             radius=[20, 20, 20, 20],
             padding=0,
             elevation=2,
-            on_release=lambda x: self.open_admin_program(self.current_goal, difficulty)
+            on_release=lambda x: self.open_admin_program(
+                self.current_goal, difficulty)
         )
 
         image_card.add_widget(
             FitImage(
-                source=banner_map.get(difficulty.lower(), "program_banner.png"),
+                source=banner_map.get(difficulty.lower(),
+                                      "program_banner.png"),
                 keep_ratio=False,
                 allow_stretch=True
             )
@@ -8048,6 +8337,7 @@ class admin_wellnesshubScreen(MDScreen):
 
     def go_to_adminarticles(self):
         self.manager.instant_switch("admin_articles")
+
 
 class admin_wellnesshub_gainweightScreen(MDScreen):
     current_goal = "gain_weight"
@@ -8124,7 +8414,8 @@ class admin_wellnesshub_gainweightScreen(MDScreen):
             radius=[20, 20, 20, 20],
             padding=10,
             elevation=2,
-            on_release=lambda x: self.open_admin_program(self.current_goal, difficulty)
+            on_release=lambda x: self.open_admin_program(
+                self.current_goal, difficulty)
         )
 
         layout = MDBoxLayout(orientation="vertical", spacing=6)
@@ -8135,12 +8426,14 @@ class admin_wellnesshub_gainweightScreen(MDScreen):
             radius=[20, 20, 20, 20],
             padding=0,
             elevation=2,
-            on_release=lambda x: self.open_admin_program(self.current_goal, difficulty)
+            on_release=lambda x: self.open_admin_program(
+                self.current_goal, difficulty)
         )
 
         image_card.add_widget(
             FitImage(
-                source=banner_map.get(difficulty.lower(), "program_banner.png"),
+                source=banner_map.get(difficulty.lower(),
+                                      "program_banner.png"),
                 keep_ratio=False,
                 allow_stretch=True
             )
@@ -8179,6 +8472,7 @@ class admin_wellnesshub_gainweightScreen(MDScreen):
 
     def go_to_gainmuscles(self):
         self.manager.instant_switch("admin_wellnesshub_gainmusclessreen")
+
 
 class admin_wellnesshub_keepfitScreen(MDScreen):
     current_goal = "keep_fit"
@@ -8255,7 +8549,8 @@ class admin_wellnesshub_keepfitScreen(MDScreen):
             radius=[20, 20, 20, 20],
             padding=10,
             elevation=2,
-            on_release=lambda x: self.open_admin_program(self.current_goal, difficulty)
+            on_release=lambda x: self.open_admin_program(
+                self.current_goal, difficulty)
         )
 
         layout = MDBoxLayout(orientation="vertical", spacing=6)
@@ -8266,12 +8561,14 @@ class admin_wellnesshub_keepfitScreen(MDScreen):
             radius=[20, 20, 20, 20],
             padding=0,
             elevation=2,
-            on_release=lambda x: self.open_admin_program(self.current_goal, difficulty)
+            on_release=lambda x: self.open_admin_program(
+                self.current_goal, difficulty)
         )
 
         image_card.add_widget(
             FitImage(
-                source=banner_map.get(difficulty.lower(), "program_banner.png"),
+                source=banner_map.get(difficulty.lower(),
+                                      "program_banner.png"),
                 keep_ratio=False,
                 allow_stretch=True
             )
@@ -8310,6 +8607,7 @@ class admin_wellnesshub_keepfitScreen(MDScreen):
 
     def go_to_gainmuscles(self):
         self.manager.instant_switch("admin_wellnesshub_gainmusclessreen")
+
 
 class admin_wellnesshub_gainmusclesScreen(MDScreen):
     current_goal = "gain_muscles"
@@ -8386,7 +8684,8 @@ class admin_wellnesshub_gainmusclesScreen(MDScreen):
             radius=[20, 20, 20, 20],
             padding=10,
             elevation=2,
-            on_release=lambda x: self.open_admin_program(self.current_goal, difficulty)
+            on_release=lambda x: self.open_admin_program(
+                self.current_goal, difficulty)
         )
 
         layout = MDBoxLayout(orientation="vertical", spacing=6)
@@ -8397,12 +8696,14 @@ class admin_wellnesshub_gainmusclesScreen(MDScreen):
             radius=[20, 20, 20, 20],
             padding=0,
             elevation=2,
-            on_release=lambda x: self.open_admin_program(self.current_goal, difficulty)
+            on_release=lambda x: self.open_admin_program(
+                self.current_goal, difficulty)
         )
 
         image_card.add_widget(
             FitImage(
-                source=banner_map.get(difficulty.lower(), "program_banner.png"),
+                source=banner_map.get(difficulty.lower(),
+                                      "program_banner.png"),
                 keep_ratio=False,
                 allow_stretch=True
             )
@@ -8441,6 +8742,7 @@ class admin_wellnesshub_gainmusclesScreen(MDScreen):
 
     def go_to_gainmuscles(self):
         self.manager.instant_switch("admin_wellnesshub_gainmusclessreen")
+
 
 class AdminWorkoutProgramScreen(MDScreen):
     goal = None
@@ -8679,13 +8981,13 @@ class AdminWorkoutProgramScreen(MDScreen):
             return f"[b]{title}[/b]\n{items}\n\n"
 
         preview_text = (
-                f"[b]Exercise Name:[/b] {ex['name']}\n\n"
-                f"[b]Sets:[/b] {ex['sets']}\n"
-                f"[b]Reps:[/b] {ex['reps']}\n"
-                f"[b]Rest:[/b] {ex['rest']} seconds\n\n"
-                f"[b]Description[/b]\n{ex['description']}\n\n"
-                + format_list("Steps", ex["steps"])
-                + format_list("Benefits", ex["benefits"])
+            f"[b]Exercise Name:[/b] {ex['name']}\n\n"
+            f"[b]Sets:[/b] {ex['sets']}\n"
+            f"[b]Reps:[/b] {ex['reps']}\n"
+            f"[b]Rest:[/b] {ex['rest']} seconds\n\n"
+            f"[b]Description[/b]\n{ex['description']}\n\n"
+            + format_list("Steps", ex["steps"])
+            + format_list("Benefits", ex["benefits"])
         )
 
         preview_label = MDLabel(
@@ -8769,12 +9071,17 @@ class AdminWorkoutProgramScreen(MDScreen):
 
         # ---------- INPUT FIELDS ----------
         name_field = MDTextField(text=ex["name"], mode="outlined")
-        sets_field = MDTextField(text=str(ex["sets"]), mode="outlined", input_filter="int")
+        sets_field = MDTextField(
+            text=str(ex["sets"]), mode="outlined", input_filter="int")
         reps_field = MDTextField(text=str(ex["reps"]), mode="outlined")
-        rest_field = MDTextField(text=str(ex["rest"]), mode="outlined", input_filter="int")
-        description_field = MDTextField(text=ex["description"], mode="outlined", multiline=True)
-        steps_field = MDTextField(text=ex["steps"], mode="outlined", multiline=True)
-        benefits_field = MDTextField(text=ex["benefits"], mode="outlined", multiline=True)
+        rest_field = MDTextField(
+            text=str(ex["rest"]), mode="outlined", input_filter="int")
+        description_field = MDTextField(
+            text=ex["description"], mode="outlined", multiline=True)
+        steps_field = MDTextField(
+            text=ex["steps"], mode="outlined", multiline=True)
+        benefits_field = MDTextField(
+            text=ex["benefits"], mode="outlined", multiline=True)
 
         content_box = MDBoxLayout(
             orientation="vertical",
@@ -8843,11 +9150,11 @@ class AdminWorkoutProgramScreen(MDScreen):
     def confirm_delete(self, ex):
         dialog = MDDialog(
             MDDialogHeadlineText(text=f"Delete Exercise?"),
-            MDDialogSupportingText( text=(
-                    "This action cannot be undone. "
-                    "The exercise will be removed from the database "
-                    "and users will no longer see it."
-                )),
+            MDDialogSupportingText(text=(
+                "This action cannot be undone. "
+                "The exercise will be removed from the database "
+                "and users will no longer see it."
+            )),
             MDDialogButtonContainer(
                 Widget(),
                 MDButton(MDButtonText(text="Cancel"),
@@ -8856,7 +9163,8 @@ class AdminWorkoutProgramScreen(MDScreen):
                          md_bg_color=(0.6, 0.8, 0.6, 1),
                          on_release=lambda x: dialog.dismiss()),
 
-                Widget(size_hint_x=None, width=dp(20)),   # ✅ pushes buttons to the right
+                # ✅ pushes buttons to the right
+                Widget(size_hint_x=None, width=dp(20)),
 
                 MDButton(
                     MDButtonText(text="Delete"),
@@ -8964,13 +9272,20 @@ class AdminWorkoutProgramScreen(MDScreen):
         image_box.add_widget(upload_btn)
 
         # ---------- INPUT FIELDS ----------
-        name_field = MDTextField(mode="outlined", size_hint_y=None, height=dp(56))
-        sets_field = MDTextField(mode="outlined", input_filter="int", size_hint_y=None, height=dp(56))
-        reps_field = MDTextField(mode="outlined", input_filter="int", size_hint_y=None, height=dp(56))
-        rest_field = MDTextField(mode="outlined", size_hint_y=None, height=dp(56))
-        description_field = MDTextField(mode="outlined", multiline=True, size_hint_y=None, height=dp(120))
-        steps_field = MDTextField(mode="outlined", multiline=True, size_hint_y=None, height=dp(120))
-        benefits_field = MDTextField(mode="outlined", multiline=True, size_hint_y=None, height=dp(120))
+        name_field = MDTextField(
+            mode="outlined", size_hint_y=None, height=dp(56))
+        sets_field = MDTextField(
+            mode="outlined", input_filter="int", size_hint_y=None, height=dp(56))
+        reps_field = MDTextField(
+            mode="outlined", input_filter="int", size_hint_y=None, height=dp(56))
+        rest_field = MDTextField(
+            mode="outlined", size_hint_y=None, height=dp(56))
+        description_field = MDTextField(
+            mode="outlined", multiline=True, size_hint_y=None, height=dp(120))
+        steps_field = MDTextField(
+            mode="outlined", multiline=True, size_hint_y=None, height=dp(120))
+        benefits_field = MDTextField(
+            mode="outlined", multiline=True, size_hint_y=None, height=dp(120))
 
         # ---------- CONTENT ----------
         content_box = MDBoxLayout(
@@ -9058,7 +9373,8 @@ class AdminWorkoutProgramScreen(MDScreen):
         name = name.strip()
         description = description.strip()
         steps = "\n".join(s.strip() for s in steps.splitlines() if s.strip())
-        benefits = "\n".join(b.strip() for b in benefits.splitlines() if b.strip())
+        benefits = "\n".join(b.strip()
+                             for b in benefits.splitlines() if b.strip())
 
         # ---------- VALIDATION ----------
         if not name:
@@ -9098,7 +9414,8 @@ class AdminWorkoutProgramScreen(MDScreen):
             sets = int(sets)
             rest = int(rest)
         except ValueError:
-            self.show_snackbar("Sets and rest time must be numbers.", success=False)
+            self.show_snackbar(
+                "Sets and rest time must be numbers.", success=False)
             return
 
         reps = str(reps)
@@ -9172,12 +9489,13 @@ class AdminWorkoutProgramScreen(MDScreen):
         )
         snack.open()
 
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMAGE_DIR = os.path.join(BASE_DIR, "images")
 
+
 class admin_articlesScreen(MDScreen):
     article_count = NumericProperty(0)
-
 
     def on_pre_enter(self):
         self.load_articles()
@@ -9252,11 +9570,16 @@ class admin_articlesScreen(MDScreen):
         image_box.add_widget(upload_btn)
 
         # ---------- INPUT FIELDS ----------
-        category_field = MDTextField(mode="outlined", size_hint_y=None, height=dp(56))
-        title_field = MDTextField(mode="outlined", size_hint_y=None, height=dp(56))
-        author_field = MDTextField(mode="outlined", size_hint_y=None, height=dp(56))
-        date_field = MDTextField(mode="outlined", size_hint_y=None, height=dp(56))
-        body_field = MDTextField(mode="outlined", multiline=True, size_hint_y=None, height=dp(180))
+        category_field = MDTextField(
+            mode="outlined", size_hint_y=None, height=dp(56))
+        title_field = MDTextField(
+            mode="outlined", size_hint_y=None, height=dp(56))
+        author_field = MDTextField(
+            mode="outlined", size_hint_y=None, height=dp(56))
+        date_field = MDTextField(
+            mode="outlined", size_hint_y=None, height=dp(56))
+        body_field = MDTextField(
+            mode="outlined", multiline=True, size_hint_y=None, height=dp(180))
 
         # ---------- CONTENT ----------
         content_box = MDBoxLayout(
@@ -9303,7 +9626,8 @@ class admin_articlesScreen(MDScreen):
                     on_release=lambda x: self.add_dialog.dismiss(),
                 ),
 
-                Widget(size_hint_x=None, width=dp(20)),  # ✅ space between buttons
+                # ✅ space between buttons
+                Widget(size_hint_x=None, width=dp(20)),
 
                 MDButton(
                     MDButtonText(text="Add Article"),
@@ -9358,7 +9682,8 @@ class admin_articlesScreen(MDScreen):
 
         except Exception as e:
             print("Image error:", e)
-            self.show_msg("Failed to upload image.", bg_color=(0.8, 0.1, 0.1, 1))
+            self.show_msg("Failed to upload image.",
+                          bg_color=(0.8, 0.1, 0.1, 1))
 
     def open_article_file_manager_for_edit(self, *args):
         filechooser.open_file(on_selection=self.on_edit_article_file_select)
@@ -9394,7 +9719,8 @@ class admin_articlesScreen(MDScreen):
 
         except Exception as e:
             print("Edit image error:", e)
-            self.show_msg("Failed to update image.", bg_color=(0.8, 0.1, 0.1, 1))
+            self.show_msg("Failed to update image.",
+                          bg_color=(0.8, 0.1, 0.1, 1))
 
     def edit_article(self, article):
         """Open dialog to edit existing article"""
@@ -9533,11 +9859,13 @@ class admin_articlesScreen(MDScreen):
 
     def add_article(self, category, title, author, date, body, _image):
         if not all([category, title, author, date, body]):
-            self.show_msg("Please fill all required fields", bg_color=(0.9, 0.6, 0.1, 1))
+            self.show_msg("Please fill all required fields",
+                          bg_color=(0.9, 0.6, 0.1, 1))
             return
 
         if not self.article_photo_path:
-            self.show_msg("Please upload an article image", bg_color=(0.9, 0.2, 0.2, 1))
+            self.show_msg("Please upload an article image",
+                          bg_color=(0.9, 0.2, 0.2, 1))
             return
 
         article_data = {
@@ -9586,7 +9914,8 @@ class admin_articlesScreen(MDScreen):
                     on_release=lambda x: self.delete_dialog.dismiss(),
                 ),
 
-                Widget(size_hint_x=None, width=dp(20)),  # ✅ SPACE BETWEEN BUTTONS
+                # ✅ SPACE BETWEEN BUTTONS
+                Widget(size_hint_x=None, width=dp(20)),
 
                 MDButton(
                     MDButtonText(text="Delete"),
@@ -9637,7 +9966,8 @@ class admin_articlesScreen(MDScreen):
         success = auth_tbl.update_article(article_id, article_data)
 
         if success:
-            auth_tbl.update_saved_articles_by_article_id(article_id, article_data)
+            auth_tbl.update_saved_articles_by_article_id(
+                article_id, article_data)
             self.edit_dialog.dismiss()
             self.load_articles()
             self.show_msg("Article updated successfully!")
@@ -9758,10 +10088,11 @@ class admin_articlesScreen(MDScreen):
 class AdminArticleCard(MDCard):
     article = DictProperty({})
 
+
 def migrate_exercises_json_to_db():
     import json
 
-    SYSTEM_USER_ID = 0
+    SYSTEM_USER_ID = 3
 
     # -----------------------------
     # LOAD WORKOUTS
@@ -9864,7 +10195,8 @@ def migrate_exercises_json_to_db():
                     # -----------------------------
                     # SAFE DETAIL LOOKUP
                     # -----------------------------
-                    meaning, steps, benefits = get_exercise_detail(details, normalized)
+                    meaning, steps, benefits = get_exercise_detail(
+                        details, normalized)
 
                     # ==============================
                     # INSERT NEW ROW
@@ -9905,6 +10237,7 @@ def safe_int(value, default=0):
         return int(str(value).strip())
     except (ValueError, TypeError):
         return default
+
 
 def migrate_json_to_db():
     """One-time migration: Import articles from JSON to database safely"""
@@ -9975,6 +10308,1120 @@ def migrate_json_to_db():
     print(f"   ⚠️ Skipped: {skipped_count} articles (already exist)")
 
 
+class BarWidget(Widget):
+    def __init__(self, bar_color=(0, 0.7, 0, 0.85), **kwargs):
+        super().__init__(**kwargs)
+
+        with self.canvas.before:
+            self.color_instruction = Color(*bar_color)
+            self.bar_rectangle = RoundedRectangle(
+                pos=self.pos,
+                size=self.size,
+                radius=[dp(4)]
+            )
+
+        self.bind(
+            pos=self._update_canvas,
+            size=self._update_canvas
+        )
+
+    def _update_canvas(self, *args):
+        self.bar_rectangle.pos = self.pos
+        self.bar_rectangle.size = self.size
+
+
+class ProgressScreen(MDScreen):
+    name = "progress_screen"
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.user_id = None
+        self.analytics_data = None
+        self.food_entries = []
+        self.dialog = None
+
+        # TEMPORARY: Set to True to test analytics using sample records.
+        self.analytics_test_mode = True
+
+        today = date.today()
+
+        self.selected_week_start = (
+            today - timedelta(days=today.weekday())
+        )
+
+    def set_user_id(self, user_id):
+        """Receive the logged-in user's ID."""
+        self.user_id = user_id
+        print(f"📊 ProgressScreen received user_id: {self.user_id}")
+
+    # ==========================================
+    # SCREEN NAVIGATION
+    # ==========================================
+
+    def go_back(self):
+        self.manager.transition.direction = "right"
+        self.manager.current = "profile_screen"
+
+    # ==========================================
+    # WEEK SELECTION
+    # ==========================================
+
+    def _get_current_week_start(self):
+        today = date.today()
+
+        return today - timedelta(
+            days=today.weekday()
+        )
+
+    def _set_selected_week(self, selected_date):
+        if isinstance(selected_date, datetime):
+            selected_date = selected_date.date()
+
+        if not isinstance(selected_date, date):
+            return
+
+        week_start = selected_date - timedelta(
+            days=selected_date.weekday()
+        )
+
+        current_week_start = (
+            self._get_current_week_start()
+        )
+
+        # Prevent displaying future weeks.
+        if week_start > current_week_start:
+            week_start = current_week_start
+
+        self.selected_week_start = week_start
+
+        self._update_week_header()
+        self.load_progress_data()
+
+    def _update_week_header(self):
+        if not self.selected_week_start:
+            return
+
+        week_end = (
+            self.selected_week_start
+            + timedelta(days=6)
+        )
+
+        if (
+            self.selected_week_start.month
+            == week_end.month
+        ):
+            week_text = (
+                f"{self.selected_week_start.strftime('%b %d')} "
+                f"– {week_end.strftime('%d, %Y')}"
+            )
+        else:
+            week_text = (
+                f"{self.selected_week_start.strftime('%b %d')} "
+                f"– {week_end.strftime('%b %d, %Y')}"
+            )
+
+        if "week_range_label" in self.ids:
+            self.ids.week_range_label.text = week_text
+
+        current_week_start = (
+            self._get_current_week_start()
+        )
+
+        if "next_week_button" in self.ids:
+            is_current_week = (
+                self.selected_week_start
+                >= current_week_start
+            )
+
+            self.ids.next_week_button.disabled = (
+                is_current_week
+            )
+
+            self.ids.next_week_button.opacity = (
+                0.3 if is_current_week else 1
+            )
+
+    def previous_week(self):
+        self.selected_week_start -= timedelta(
+            days=7
+        )
+
+        self._update_week_header()
+        self.load_progress_data()
+
+    def next_week(self):
+        current_week_start = (
+            self._get_current_week_start()
+        )
+
+        proposed_week = (
+            self.selected_week_start
+            + timedelta(days=7)
+        )
+
+        if proposed_week > current_week_start:
+            return
+
+        self.selected_week_start = proposed_week
+
+        self._update_week_header()
+        self.load_progress_data()
+
+    # ==========================================
+    # CALENDAR DATE PICKER
+    # ==========================================
+
+    def show_week_date_picker(self):
+
+        selected_date = (
+            self.selected_week_start
+            or self._get_current_week_start()
+        )
+
+        self.week_date_dialog = MDModalDatePicker(
+            year=selected_date.year,
+            month=selected_date.month,
+            day=selected_date.day,
+            max_date=date.today()
+        )
+
+        self.week_date_dialog.bind(
+            on_ok=self._on_week_picker_ok,
+            on_cancel=self._on_week_picker_cancel
+        )
+
+        self.week_date_dialog.open()
+
+    def _on_week_picker_ok(
+        self,
+        instance_date_picker
+    ):
+
+        selected_dates = (
+            instance_date_picker.get_date()
+        )
+
+        if selected_dates:
+            self._set_selected_week(
+                selected_dates[0]
+            )
+
+        instance_date_picker.dismiss()
+
+    def _on_week_picker_cancel(
+        self,
+        instance_date_picker
+    ):
+
+        instance_date_picker.dismiss()
+
+    def on_enter(self, *args):
+        # First fallback: use the globally logged-in user
+        if not self.user_id:
+            app = MDApp.get_running_app()
+            self.user_id = getattr(app, "current_user_id", None)
+
+        # Second fallback: load the saved session
+        if not self.user_id:
+            self.user_id = self._load_user_id()
+
+        print(f"📊 Opening ProgressScreen for user_id: {self.user_id}")
+
+        if not self.user_id:
+            self.show_error("User not logged in")
+            return
+
+        self._update_week_header()
+
+        Clock.schedule_once(
+            lambda dt: setattr(
+                self.ids.progress_scroll,
+                "scroll_y",
+                1
+            ),
+            0
+        )
+
+        self.load_progress_data()
+
+    # testing
+
+    def _get_test_food_entries(self):
+
+        # Change only this value to select a test.
+        test_case = "mixed"
+
+        test_scenarios = {
+            # All seven days exactly equal to the target.
+            "exact_target": [
+                1455, 1455, 1455, 1455,
+                1455, 1455, 1455
+            ],
+
+            # All days are inside the allowed ±5% range.
+            "within_range": [
+                1383, 1400, 1455, 1500,
+                1527, 1425, 1480
+            ],
+
+            # Tests the exact lower and upper boundaries.
+            "boundary_test": [
+                1382,  # Below target
+                1383,  # On target
+                1455,  # On target
+                1527,  # On target
+                1528,  # Above target
+                1454,  # On target
+                1456   # On target
+            ],
+
+            # Combination of below, on-target, and above days.
+            "mixed": [
+                1300, 1455, 1600, 1400,
+                1527, 1200, 1800
+            ],
+
+            # All days are below the target range.
+            "all_below": [
+                1100, 1200, 1300, 1250,
+                1350, 1000, 1150
+            ],
+
+            # All days are above the target range.
+            "all_above": [
+                1700, 1800, 1600, 1900,
+                1750, 2000, 1650
+            ],
+
+            # Only four days contain food records.
+            "missing_days": [
+                1455,
+                None,
+                1500,
+                None,
+                1300,
+                1527,
+                None
+            ],
+
+            # No records for the selected week.
+            "no_records": [
+                None, None, None, None,
+                None, None, None
+            ]
+        }
+
+        test_calories = test_scenarios.get(
+            test_case,
+            test_scenarios["exact_target"]
+        )
+
+        test_entries = []
+
+        for day_index, calories in enumerate(
+            test_calories
+        ):
+            # None means that no food was logged that day.
+            if calories is None:
+                continue
+
+            entry_date = (
+                self.selected_week_start
+                + timedelta(days=day_index)
+            )
+
+            test_entries.append({
+                "Created_at": datetime.combine(
+                    entry_date,
+                    datetime.min.time()
+                ),
+                "Calories": calories
+            })
+
+        print(
+            f"🧪 Analytics test case: {test_case}"
+        )
+
+        print(
+            f"🧪 Test calorie values: {test_calories}"
+        )
+
+        return test_entries
+
+    def load_progress_data(self):
+        """Fetch and process weekly progress data, then update UI."""
+        try:
+            if not self.user_id:
+                self.show_error("User not logged in")
+                return
+
+            print(f"📊 Loading progress data for user_id: {self.user_id}")
+
+            week_start = self.selected_week_start
+            week_end = week_start + timedelta(days=6)
+
+            start_date = week_start.isoformat()
+            end_date = week_end.isoformat()
+
+            if self.analytics_test_mode:
+                self.food_entries = (
+                    self._get_test_food_entries()
+                )
+
+                print(
+                    "🧪 ANALYTICS TEST MODE: "
+                    "Using temporary sample food records"
+                )
+
+            else:
+                self.food_entries = (
+                    self._fetch_last_7_days_entries(
+                        start_date,
+                        end_date
+                    )
+                )
+
+            print(f"📅 Date range: {start_date} to {end_date}")
+            print(f"🍽 Food entries found: {len(self.food_entries)}")
+
+            for entry in self.food_entries:
+                if isinstance(entry, Mapping):
+                    created_at = entry.get(
+                        "Created_at"
+                    )
+
+                    if created_at is None:
+                        created_at = entry.get(
+                            "created_at"
+                        )
+
+                    calories = entry.get(
+                        "Calories"
+                    )
+
+                    if calories is None:
+                        calories = entry.get(
+                            "calories"
+                        )
+
+                    print(
+                        "ENTRY:",
+                        created_at,
+                        calories
+                    )
+
+                else:
+                    print(
+                        "Unexpected food-entry row type:",
+                        type(entry).__name__,
+                        entry
+                    )
+
+            # ==========================================
+            # LOAD USER GOAL AND PROFILE INFORMATION
+            # ==========================================
+
+            goal_data = auth_tbl.get_user_goal(
+                self.user_id
+            )
+
+            if not goal_data:
+                self.show_error(
+                    "Could not load user goal information."
+                )
+                return
+
+            if not isinstance(goal_data, Mapping):
+                print(
+                    "⚠️ Unexpected goal-data type:",
+                    type(goal_data).__name__,
+                    goal_data
+                )
+
+                self.show_error(
+                    "The user goal query did not return a dictionary row."
+                )
+                return
+
+            goal_info = goal_data
+            # ------------------------------------------
+            # Normalize the user's fitness goal
+            # ------------------------------------------
+
+            raw_goal = (
+                goal_info.get("Goal")
+                or goal_info.get("goal")
+            )
+
+            goal_type = (
+                AnalyticsService.normalize_goal_type(
+                    raw_goal
+                )
+            )
+
+            # ------------------------------------------
+            # Safely read DailyNetGoal
+            # ------------------------------------------
+
+            raw_daily_goal = goal_info.get(
+                "DailyNetGoal"
+            )
+
+            if isinstance(
+                raw_daily_goal,
+                (int, float, Decimal)
+            ):
+                daily_goal = int(raw_daily_goal)
+
+            elif isinstance(raw_daily_goal, str):
+                try:
+                    daily_goal = int(
+                        float(raw_daily_goal.strip())
+                    )
+                except ValueError:
+                    daily_goal = 0
+
+            else:
+                daily_goal = 0
+
+            if daily_goal <= 0:
+                self.show_error(
+                    "The user's daily calorie goal is missing or invalid."
+                )
+                return
+            # ------------------------------------------
+            # Calculate estimated maintenance calories
+            # ------------------------------------------
+
+            maintenance_calories = (
+                AnalyticsService
+                .calculate_maintenance_calories(
+                    weight=goal_info.get("Weight"),
+                    height=goal_info.get("Height"),
+                    age=goal_info.get("Age"),
+                    gender=goal_info.get("Gender"),
+                    activity_level=goal_info.get(
+                        "ActivityLevel"
+                    )
+                )
+            )
+
+            print(
+                "🎯 DailyNetGoal:",
+                daily_goal
+            )
+
+            print(
+                "🔥 Estimated maintenance calories:",
+                maintenance_calories
+            )
+
+            if maintenance_calories <= 0:
+                print(
+                    "⚠️ Maintenance calories could not "
+                    "be calculated. Weight projection "
+                    "will be unavailable."
+                )
+
+            # ------------------------------------------
+            # Group food records by date
+            # ------------------------------------------
+
+            daily_calories = (
+                AnalyticsService.group_entries_by_day(
+                    self.food_entries
+                )
+            )
+
+            print(
+                "📅 Daily calorie totals:",
+                daily_calories
+            )
+
+            # ------------------------------------------
+            # Calculate weekly metrics
+            # ------------------------------------------
+
+            metrics = (
+                AnalyticsService
+                .calculate_weekly_metrics(
+                    daily_calories=daily_calories,
+                    daily_goal=daily_goal,
+                    maintenance_calories=(
+                        maintenance_calories
+                    ),
+                    goal_type=goal_type
+                )
+            )
+
+            # ------------------------------------------
+            # Generate interpretation
+            # ------------------------------------------
+
+            interpretation = (
+                AnalyticsService
+                .get_goal_interpretation(
+                    metrics=metrics,
+                    goal_type=goal_type,
+                    daily_goal=daily_goal
+                )
+            )
+
+            # ------------------------------------------
+            # Store all progress data
+            # ------------------------------------------
+
+            self.analytics_data = {
+                "goal_info": goal_info,
+                "goal_type": goal_type,
+                "daily_goal": daily_goal,
+                "maintenance_calories": (
+                    maintenance_calories
+                ),
+                "daily_calories": daily_calories,
+                "metrics": metrics,
+                "interpretation": interpretation
+            }
+
+            print(
+                "📊 Weekly metrics:",
+                metrics
+            )
+
+            self.update_ui()
+
+        except Exception as e:
+            print(f"❌ Error loading progress data: {e}")
+            import traceback
+            traceback.print_exc()
+            self.show_error(f"Error: {str(e)}")
+
+    def _load_user_id(self):
+        """Safely load user_id from session.json."""
+        try:
+            session_path = 'session.json'
+            if not os.path.exists(session_path):
+                print("⚠️ session.json not found")
+                return None
+
+            with open(session_path, 'r') as f:
+                session = json.load(f)
+                return session.get('user_id')
+
+        except (json.JSONDecodeError, IOError) as e:
+            print(f"⚠️ Error reading session: {e}")
+            return None
+
+    def _fetch_last_7_days_entries(self, start_date, end_date):
+        """Fetch food entries for the last 7 days."""
+        all_entries = []
+
+        try:
+            current_date = datetime.strptime(start_date, '%Y-%m-%d').date()
+            end_date_obj = datetime.strptime(end_date, '%Y-%m-%d').date()
+
+            while current_date <= end_date_obj:
+                date_str = str(current_date)
+                entries = auth_tbl.get_user_food_entries_by_date(
+                    self.user_id, date_str)
+                if entries:
+                    all_entries.extend(entries)
+                current_date += timedelta(days=1)
+
+        except Exception as e:
+            print(f"⚠️ Error fetching food entries: {e}")
+
+        return all_entries
+
+    def update_ui(self):
+        """Update UI elements with analytics data."""
+        if not self.analytics_data:
+            return
+
+        try:
+            data = self.analytics_data
+            metrics = data['metrics']
+            goal_type = data['goal_type']
+            daily_goal = data['daily_goal']
+            daily_calories = data['daily_calories']
+
+            self._update_summary_card(metrics, goal_type, daily_goal)
+            self._update_chart(daily_calories, daily_goal)
+            self._update_interpretation_panel(metrics, goal_type, daily_goal)
+
+        except Exception as e:
+            print(f"❌ Error updating UI: {e}")
+            import traceback
+            traceback.print_exc()
+
+    def _update_summary_card(
+        self,
+        metrics,
+        goal_type,
+        daily_goal
+    ):
+        try:
+            summary_card = self.ids.get("summary_card")
+
+            if not summary_card:
+                print("⚠️ summary_card was not found in the KV file")
+                return
+
+            # ==========================================
+            # GOAL AND DAILY CALORIE TARGET
+            # ==========================================
+
+            goal_label = self.ids.get("goal_label")
+
+            if goal_label:
+                goal_display = (
+                    str(goal_type or "keep_fit")
+                    .replace("_", " ")
+                    .title()
+                )
+
+                try:
+                    daily_goal_value = int(
+                        float(daily_goal or 0)
+                    )
+                except (TypeError, ValueError):
+                    daily_goal_value = 0
+
+                if daily_goal_value > 0:
+                    goal_label.text = (
+                        f"Goal: {goal_display} | "
+                        f"Target: {daily_goal_value} cal/day"
+                    )
+                else:
+                    goal_label.text = (
+                        f"Goal: {goal_display}"
+                    )
+
+            # ==========================================
+            # AVERAGE DAILY INTAKE
+            # ==========================================
+
+            avg_label = self.ids.get(
+                "avg_intake_label"
+            )
+
+            if avg_label:
+                try:
+                    avg_intake = int(
+                        float(
+                            metrics.get(
+                                "avg_daily_intake",
+                                0
+                            ) or 0
+                        )
+                    )
+                except (TypeError, ValueError):
+                    avg_intake = 0
+
+                avg_label.text = (
+                    f"{avg_intake:,} cal/day"
+                )
+
+            # ==========================================
+            # TOTAL CALORIES RECORDED
+            # ==========================================
+
+            weekly_label = self.ids.get(
+                "weekly_total_label"
+            )
+
+            if weekly_label:
+                try:
+                    weekly_total = int(
+                        float(
+                            metrics.get(
+                                "total_weekly_intake",
+                                0
+                            ) or 0
+                        )
+                    )
+                except (TypeError, ValueError):
+                    weekly_total = 0
+
+                try:
+                    logged_days = int(
+                        metrics.get(
+                            "logged_days",
+                            0
+                        ) or 0
+                    )
+                except (TypeError, ValueError):
+                    logged_days = 0
+
+                weekly_label.text = (
+                    f"{weekly_total:,} cal\n"
+                    f"{logged_days} logged days"
+                )
+
+            # ==========================================
+            # ADHERENCE AND ROUGH WEIGHT PROJECTION
+            # ==========================================
+
+            adherence_label = self.ids.get(
+                "adherence_label"
+            )
+
+            if adherence_label:
+                try:
+                    adherence = float(
+                        metrics.get(
+                            "adherence_percentage",
+                            0
+                        ) or 0
+                    )
+                except (TypeError, ValueError):
+                    adherence = 0.0
+
+                try:
+                    days_on_track = int(
+                        metrics.get(
+                            "days_on_track",
+                            0
+                        ) or 0
+                    )
+                except (TypeError, ValueError):
+                    days_on_track = 0
+
+                try:
+                    logged_days = int(
+                        metrics.get(
+                            "logged_days",
+                            0
+                        ) or 0
+                    )
+                except (TypeError, ValueError):
+                    logged_days = 0
+
+                try:
+                    target_difference = int(
+                        float(
+                            metrics.get(
+                                "target_difference",
+                                0
+                            ) or 0
+                        )
+                    )
+                except (TypeError, ValueError):
+                    target_difference = 0
+
+                projection_available = bool(
+                    metrics.get(
+                        "projection_available",
+                        False
+                    )
+                )
+
+                try:
+                    estimated_change = float(
+                        metrics.get(
+                            "estimated_change",
+                            0
+                        ) or 0
+                    )
+                except (TypeError, ValueError):
+                    estimated_change = 0.0
+
+                # --------------------------------------
+                # Target difference message
+                # --------------------------------------
+
+                if logged_days == 0:
+                    target_text = (
+                        "No food records available"
+                    )
+
+                elif target_difference > 0:
+                    target_text = (
+                        f"{abs(target_difference):,} cal "
+                        f"above target across logged days"
+                    )
+
+                elif target_difference < 0:
+                    target_text = (
+                        f"{abs(target_difference):,} cal "
+                        f"below target across logged days"
+                    )
+
+                else:
+                    target_text = (
+                        "Recorded intake matches the "
+                        "logged-day target"
+                    )
+                # --------------------------------------
+                # Rough weekly projection message
+                # --------------------------------------
+
+                if not projection_available:
+                    projection_text = (
+                        "Projection unavailable"
+                    )
+
+                elif estimated_change < -0.01:
+                    projection_text = (
+                        f"Rough projection: "
+                        f"{abs(estimated_change):.2f} kg loss"
+                    )
+
+                elif estimated_change > 0.01:
+                    projection_text = (
+                        f"Rough projection: "
+                        f"{estimated_change:.2f} kg gain"
+                    )
+
+                else:
+                    projection_text = (
+                        "Rough projection: near maintenance"
+                    )
+
+                adherence_label.text = (
+                    f"Days within target range: "
+                    f"{adherence:.0f}% "
+                    f"({days_on_track}/{logged_days} days)\n"
+                    f"{target_text}\n"
+                    f"{projection_text}"
+                )
+
+        except Exception as e:
+            print(
+                f"⚠️ Error updating summary card: {e}"
+            )
+
+    def _update_chart(self, daily_calories, daily_goal):
+        """Update weekly bar chart with native Kivy bars."""
+        try:
+            chart_box = self.ids.get('chart_box')
+            if not chart_box:
+                return
+
+            chart_box.clear_widgets()
+
+            if "chart_target_label" in self.ids:
+                self.ids.chart_target_label.text = (
+                    f"Target: {int(daily_goal)} cal"
+                )
+
+            day_labels, calorie_values = (
+                AnalyticsService.prepare_chart_data(
+                    daily_calories,
+                    self.selected_week_start
+                )
+            )
+
+            has_records = any(
+                calories > 0
+                for calories in calorie_values
+            )
+
+            if "chart_status_label" in self.ids:
+                self.ids.chart_status_label.text = (
+                    ""
+                    if has_records
+                    else "No food entries recorded for this week."
+                )
+
+            max_height = (AnalyticsService.get_chart_max_height(
+                calorie_values + [float(daily_goal)]))
+
+            bars_layout = MDBoxLayout(
+                orientation='horizontal',
+                spacing=dp(4),
+                padding=0,
+                size_hint=(1, 1)
+            )
+
+            for day_label, calories in zip(day_labels, calorie_values):
+                bar_widget = self._create_bar_widget(
+                    day_label, calories, max_height, daily_goal
+                )
+                bars_layout.add_widget(bar_widget)
+
+            chart_box.add_widget(bars_layout)
+
+            Clock.schedule_once(
+                lambda dt: bars_layout.do_layout(),
+                0
+            )
+
+        except Exception as e:
+            print(f"⚠️ Error updating chart: {e}")
+            import traceback
+            traceback.print_exc()
+
+    def _create_bar_widget(self, day_label, calories, max_height, daily_goal):
+        """Create a single bar widget for the chart."""
+        if max_height <= 0:
+            max_height = 2500
+
+       # Calculate bar height ratio from 0.0 to 1.0
+        bar_ratio = (
+            min(calories / max_height, 1.0)
+            if max_height > 0
+            else 0
+        )
+
+        # Keep small recorded amounts visible.
+        if calories > 0:
+            bar_ratio = max(bar_ratio, 0.05)
+
+        # Daily goal range used for chart colors.
+        lower_bound = daily_goal * 0.95
+        upper_bound = daily_goal * 1.05
+
+        if calories <= 0:
+            # No food record for this day
+            bar_color = (0.7, 0.7, 0.7, 0.65)
+
+        elif lower_bound <= calories <= upper_bound:
+            # Within ±5% of the target
+            bar_color = (0, 0.7, 0, 0.85)
+
+        elif calories < lower_bound:
+            # Below target
+            bar_color = (1, 0.6, 0, 0.85)
+
+        else:
+            # Above target
+            bar_color = (0.8, 0, 0, 0.85)
+
+        # Column container
+        column = BoxLayout(
+            orientation='vertical',
+            spacing=dp(2),
+            size_hint_x=1
+        )
+
+        # Spacer to push bar down (empty space above bar)
+        spacer = Widget(size_hint_y=1 - bar_ratio if bar_ratio < 1 else 0.01)
+
+        # The actual bar
+        bar = BarWidget(
+            bar_color=bar_color,
+            size_hint_y=bar_ratio if bar_ratio > 0.02 else 0.02
+        )
+
+        # Labels container
+        label_layout = BoxLayout(
+            orientation='vertical',
+            spacing=dp(1),
+            size_hint_y=None,
+            height=dp(55)
+        )
+
+        day_text = MDLabel(
+            text=day_label,
+            font_style="Body",
+            role="small",
+            theme_text_color="Custom",
+            text_color=(0.2, 0.2, 0.2, 1),
+            halign='center',
+            size_hint_y=None,
+            height=dp(34)
+        )
+
+        cal_text = MDLabel(
+            text=f"{int(calories)}",
+            font_style="Body",
+            role="small",
+            theme_text_color="Custom",
+            text_color=(0.5, 0.5, 0.5, 1),
+            halign='center',
+            size_hint_y=None,
+            height=dp(18)
+        )
+
+        label_layout.add_widget(day_text)
+        label_layout.add_widget(cal_text)
+
+        column.add_widget(spacer)
+        column.add_widget(bar)
+        column.add_widget(label_layout)
+
+        return column
+
+    def _update_interpretation_panel(
+        self,
+        metrics,
+        goal_type,
+        daily_goal
+    ):
+        """Update interpretation card with progress insights."""
+        try:
+            interpretation = (
+                AnalyticsService.get_goal_interpretation(
+                    metrics=metrics,
+                    goal_type=goal_type,
+                    daily_goal=daily_goal
+                )
+            )
+
+            title_label = self.ids.get(
+                "interpretation_title"
+            )
+
+            if title_label:
+                title_label.text = interpretation.get(
+                    "title",
+                    "Summary"
+                )
+
+            message_label = self.ids.get(
+                "interpretation_message"
+            )
+
+            if message_label:
+                message_label.text = interpretation.get(
+                    "message",
+                    "Track your progress."
+                )
+
+            interpretation_card = self.ids.get(
+                "interpretation_card"
+            )
+
+            if interpretation_card:
+                color = interpretation.get(
+                    "color",
+                    (0.2, 0.2, 0.2, 1)
+                )
+
+                bg_color = (
+                    color[0] * 0.1 + 0.95,
+                    color[1] * 0.1 + 0.95,
+                    color[2] * 0.1 + 0.95,
+                    1
+                )
+
+                interpretation_card.md_bg_color = (
+                    bg_color
+                )
+
+        except Exception as e:
+            print(
+                f"⚠️ Error updating interpretation panel: {e}"
+            )
+
+            import traceback
+            traceback.print_exc()
+
+    def show_error(self, message):
+        """Display progress-screen errors."""
+        print(f"❌ ProgressScreen: {message}")
+
+        if "interpretation_title" in self.ids:
+            self.ids.interpretation_title.text = (
+                "Unable to Load Progress"
+            )
+
+        if "interpretation_message" in self.ids:
+            self.ids.interpretation_message.text = str(
+                message
+            )
+
 
 class WindowManager(MDScreenManager):
 
@@ -9997,7 +11444,7 @@ class FitnessApp(MDApp):
     current_user_name = None  # stay
     store = None  # stay
 
-#stay
+# stay
     def reset_all(self):
         if self.store and self.store.exists("user"):
             self.store.delete("user")
@@ -10214,7 +11661,8 @@ class FitnessApp(MDApp):
         allowed = (".png", ".jpg", ".jpeg", ".webp")
 
         if not path.endswith(allowed):
-            self.show_edit_snackbar("Only PNG, JPG, or WEBP images are allowed.")
+            self.show_edit_snackbar(
+                "Only PNG, JPG, or WEBP images are allowed.")
             return
 
         # store new image path
@@ -10244,7 +11692,6 @@ class FitnessApp(MDApp):
         new_text = self.edit_textfield.text.strip()
         post_id = card.post_id
 
-
         # 🚫 PROFANITY CHECK (SAME AS CREATE POST)
         if has_profanity(new_text):
             self.show_msg(
@@ -10256,7 +11703,6 @@ class FitnessApp(MDApp):
         # UPDATE TEXT
         auth_tbl.update_post_content(post_id, new_text)
         card.ids.p_text.text = new_text
-
 
         # UPDATE IMAGE
         if self.edit_image_path == "__REMOVE__":
@@ -10282,11 +11728,13 @@ class FitnessApp(MDApp):
 
                 from kivy.clock import Clock
 
-                img = CoreImage(io.BytesIO(img_bytes), ext=img_type or "jpg").texture
+                img = CoreImage(io.BytesIO(img_bytes),
+                                ext=img_type or "jpg").texture
 
                 from kivy.clock import Clock
 
-                img = CoreImage(io.BytesIO(img_bytes), ext=img_type or "jpg").texture
+                img = CoreImage(io.BytesIO(img_bytes),
+                                ext=img_type or "jpg").texture
 
                 def apply_texture(dt):
                     img_widget = card.ids.p_image
@@ -10362,7 +11810,8 @@ class FitnessApp(MDApp):
                             theme_bg_color="Custom",
                             md_bg_color=(0.1, 0.7, 0.1, 1),
                             radius=[20, 20, 20, 20],
-                            on_release=lambda *a: self.confirm_delete_post(card),
+                            on_release=lambda *a: self.confirm_delete_post(
+                                card),
                         ),
 
                         orientation="horizontal",
@@ -10395,13 +11844,11 @@ class FitnessApp(MDApp):
             # ✅ SUCCESS CONFIRMATION
             self.show_edit_snackbar("Post deleted successfully")
 
-
             print("POST DELETED:", card.post_id)
 
         else:
             # ❌ FAILED CONFIRMATION
             self.show_edit_snackbar("Failed to delete post")
-
 
             print("FAILED TO DELETE POST")
 
@@ -10447,7 +11894,8 @@ class FitnessApp(MDApp):
 
             if not overlay:
                 # Retry until overlay exists
-                Clock.schedule_once(lambda dt: self._fix_menu_position(card), 0.05)
+                Clock.schedule_once(
+                    lambda dt: self._fix_menu_position(card), 0.05)
                 return
 
             btn = card.ids.p_menu_button
@@ -10630,7 +12078,8 @@ class FitnessApp(MDApp):
 
         root = Builder.load_file("fitnessv2.kv")
         return root  # ★ no fade here (ScreenManager handles it)
-#stay
+# stay
+
     def run_migrations_once(self):
         """
         Automatically migrate exercises & articles ONCE per installation
@@ -10721,7 +12170,6 @@ class FitnessApp(MDApp):
 
         if success:
 
-
             # reload saved list
             screen = self.root.get_screen("article_log_screen")
             screen.load_saved_articles()
@@ -10807,14 +12255,15 @@ class FitnessApp(MDApp):
             duration=2,
             size_hint=(0.9, None),
             height="50dp",
-            pos_hint={"center_x": 0.5, "y": 0.02},  # lower position to avoid overlay
+            # lower position to avoid overlay
+            pos_hint={"center_x": 0.5, "y": 0.02},
             md_bg_color=(0.8, 0.1, 0.1, 1),
             radius=[20, 20, 20, 20],
         )
         snack.open()
 
+    # admin
 
-    #admin
     def on_resume(self):
         self.update_last_login_if_logged_in()
 
@@ -10955,6 +12404,6 @@ class FitnessApp(MDApp):
 
 
 if __name__ == "__main__":
-    #migrate_exercises_json_to_db()
+    # migrate_exercises_json_to_db()
     # migrate_json_to_db()
     FitnessApp().run()

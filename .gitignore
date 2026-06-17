@@ -1,0 +1,16 @@
+# Python cache files
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Python environments
+venv/
+.venv/
+
+# Local sessions
+session.json
+session_backup.json
+
+# Environment variables and secrets
+.env
